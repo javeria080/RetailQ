@@ -1,0 +1,15 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 30
+    },
+    "auditLog": "c:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\.eb9d13b7390c71d8c38abdabda1a7b354420fee5-audit.json",
+    "files": [
+        {
+            "date": 1795890648102,
+            "name": "c:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\combined-2026-11-28.log",
+            "hash": "a970ca52e71e76b52dc436264f6f6e2da05f748729a18a0467b1f0d28047ddfc"
+        }
+    ],
+    "hashType": "sha256"
+}

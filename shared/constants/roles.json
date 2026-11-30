@@ -1,0 +1,12 @@
+{
+  "ROLES": {
+    "ADMIN": "ADMIN",
+    "MANAGER": "MANAGER",
+    "CASHIER": "CASHIER"
+  },
+  "ROLE_HIERARCHY": {
+    "ADMIN": 3,
+    "MANAGER": 2,
+    "CASHIER": 1
+  }
+}

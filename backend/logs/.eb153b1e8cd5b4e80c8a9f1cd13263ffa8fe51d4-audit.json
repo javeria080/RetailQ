@@ -1,0 +1,40 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 30
+    },
+    "auditLog": "C:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\.eb153b1e8cd5b4e80c8a9f1cd13263ffa8fe51d4-audit.json",
+    "files": [
+        {
+            "date": 1793903284028,
+            "name": "C:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\error-2026-11-05.log",
+            "hash": "ef7473a1cf3c54cb40396fd47e3c98bf6bafc8328ec2aab2c1ef0375a2c4d785"
+        },
+        {
+            "date": 1795629898312,
+            "name": "C:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\error-2026-11-25.log",
+            "hash": "6b6d6324b89b259245a44d9ab51dd606a1f9f96d333771049ef152ce13a64574"
+        },
+        {
+            "date": 1795681442037,
+            "name": "C:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\error-2026-11-26.log",
+            "hash": "271bea5d93ff6a13d1c1bf476e4206264babebdb01141d18ffeabb37cd067a03"
+        },
+        {
+            "date": 1795854396802,
+            "name": "C:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\error-2026-11-28.log",
+            "hash": "518a7873f14323d8ee9693b77db7391a904ef5c98f99c0cad8156fde7f607906"
+        },
+        {
+            "date": 1795893831045,
+            "name": "C:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\error-2026-11-29.log",
+            "hash": "5c50e81dbd3c9afbb603e690422e0b6bee3f347dbb47b4cd916aa42a88a43181"
+        },
+        {
+            "date": 1796017345897,
+            "name": "C:\\Users\\aa\\Downloads\\RETAILQ-fixed\\RETAILQ\\backend\\logs\\error-2026-11-30.log",
+            "hash": "9de5958466d173a0624f3c68775f6f88dc1af5dba40dbf25deee7ac2da9fb95c"
+        }
+    ],
+    "hashType": "sha256"
+}

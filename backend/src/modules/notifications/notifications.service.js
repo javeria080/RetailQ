@@ -1,0 +1,74 @@
+/**
+ * RETAILQ - Notification Service
+ * Business logic for notification management: pagination,
+ * search, filtering, sorting and CRUD orchestration via BaseService.
+ *
+ * On top of the generic CRUD, this module exposes the helpers the rest
+ * of the app uses to actually CREATE notifications (low stock, critical
+ * anomalies, import/video terminal states):
+ *   - notifyUsers(userIds, payload)
+ *   - notifyRoles(roles, payload)
+ *
+ * Both helpers are deliberately failure-safe: a problem while writing a
+ * notification is logged and swallowed, because a missing alert must
+ * never roll back or fail the business operation that triggered it
+ * (a sale, an import, a video upload...).
+ */
+const BaseService = require('../../common/BaseService');
+const logger = require('../../config/logger');
+const { prisma } = require('../../config/db');
+const repository = require('./notifications.repository');
+
+const NOTIFICATION_TYPES = Object.freeze(['INFO', 'WARNING', 'ALERT', 'SUCCESS']);
+
+const notificationService = new BaseService(repository, {
+  entityName: 'Notification',
+  searchableFields: ['title', 'message'],
+  filterableFields: ['userId', 'isRead', 'type'],
+  sortableFields: ['createdAt', 'isRead'],
+  booleanFields: ['isRead'],
+});
+
+/**
+ * Creates one notification per recipient.
+ * @param {string[]} userIds
+ * @param {{ title: string, message: string, type?: 'INFO'|'WARNING'|'ALERT'|'SUCCESS' }} payload
+ * @returns {Promise<number>} number of notifications written (0 on failure / no recipients)
+ */
+async function notifyUsers(userIds, { title, message, type = 'INFO' }) {
+  try {
+    const recipients = [...new Set((userIds || []).filter(Boolean))];
+    if (!recipients.length) return 0;
+
+    const safeType = NOTIFICATION_TYPES.includes(type) ? type : 'INFO';
+    const result = await prisma.notification.createMany({
+      data: recipients.map((userId) => ({ userId, title, message, type: safeType })),
+    });
+    return result.count;
+  } catch (err) {
+    logger.error(`[notifications] Failed to create notification "${title}": ${err.message}`);
+    return 0;
+  }
+}
+
+/**
+ * Creates a notification for every ACTIVE user holding one of the roles.
+ * @param {string[]} roles - e.g. ['ADMIN', 'MANAGER']
+ */
+async function notifyRoles(roles, payload) {
+  try {
+    const users = await prisma.user.findMany({
+      where: { role: { in: roles }, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    return await notifyUsers(
+      users.map((u) => u.id),
+      payload
+    );
+  } catch (err) {
+    logger.error(`[notifications] Failed to resolve recipients for "${payload && payload.title}": ${err.message}`);
+    return 0;
+  }
+}
+
+module.exports = Object.assign(notificationService, { notifyUsers, notifyRoles });

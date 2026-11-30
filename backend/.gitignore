@@ -1,0 +1,11 @@
+node_modules/
+.env
+logs/*.log
+dist/
+coverage/
+.DS_Store
+*.log
+
+# Generated report files (runtime data)
+storage/reports/*
+!storage/reports/.gitkeep

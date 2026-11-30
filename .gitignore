@@ -1,0 +1,57 @@
+# RETAILQ - Root .gitignore
+
+# Dependencies
+node_modules/
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build outputs
+dist/
+build/
+
+# Logs
+logs/*.log
+*.log
+
+# Runtime Storage & Uploads (keep folder placeholders only)
+backend/storage/reports/*
+!backend/storage/reports/.gitkeep
+ai-service/app/storage/*
+!ai-service/app/storage/.gitkeep
+!ai-service/app/storage/models/
+ai-service/app/storage/models/*
+!ai-service/app/storage/models/.gitkeep
+cv-service/app/storage/*
+!cv-service/app/storage/frames/
+!cv-service/app/storage/jobs/
+!cv-service/app/storage/uploads/
+cv-service/app/storage/frames/*
+!cv-service/app/storage/frames/.gitkeep
+cv-service/app/storage/jobs/*
+!cv-service/app/storage/jobs/.gitkeep
+cv-service/app/storage/uploads/*
+!cv-service/app/storage/uploads/.gitkeep
+cv-service/app/storage/.ultralytics/
+
+# Local Archives (prevent pushing large backup zips like ai-service.zip)
+*.zip
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Testing
+coverage/

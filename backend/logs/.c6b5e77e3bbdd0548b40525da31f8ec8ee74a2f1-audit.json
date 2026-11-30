@@ -1,0 +1,20 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 30
+    },
+    "auditLog": "/home/claude/RETAILQ/backend/logs/.c6b5e77e3bbdd0548b40525da31f8ec8ee74a2f1-audit.json",
+    "files": [
+        {
+            "date": 1788155385165,
+            "name": "/home/claude/RETAILQ/backend/logs/combined-2026-08-31.log",
+            "hash": "72943a4c76145c805cb743fa54b1b90a65c60338b0137dd7bdc300ea94bb69eb"
+        },
+        {
+            "date": 1788240154199,
+            "name": "/home/claude/RETAILQ/backend/logs/combined-2026-09-01.log",
+            "hash": "a1e4d235f545e370456ec9fd25c821770f963c64948e7b74369222169c083f1e"
+        }
+    ],
+    "hashType": "sha256"
+}

@@ -1,0 +1,929 @@
+// ==========================================================
+// RETAILQ - Prisma Schema (Phase 1: Foundation)
+// Database: MySQL
+// NOTE: Business modules (Inventory, Sales, CV, AI Insights)
+// will EXTEND this schema in future phases.
+// DO NOT rename existing models/fields in later phases.
+// ==========================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  CASHIER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+// ----------------------------------------------------------
+// CORE MODELS
+// ----------------------------------------------------------
+
+model User {
+  id            String       @id @default(uuid())
+  fullName      String       @map("full_name")
+  email         String       @unique
+  phone         String?      @unique
+  passwordHash  String       @map("password_hash")
+  role          UserRole     @default(CASHIER)
+  status        UserStatus   @default(ACTIVE)
+  avatarUrl     String?      @map("avatar_url")
+  lastLoginAt   DateTime?    @map("last_login_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  refreshTokens       RefreshToken[]
+  auditLogs           AuditLog[]
+  passwordResetTokens PasswordResetToken[]
+
+  @@map("users")
+  @@index([role])
+  @@index([status])
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  token       String   @unique @db.VarChar(512)
+  userId      String   @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent   String?  @map("user_agent")
+  ipAddress   String?  @map("ip_address")
+  isRevoked   Boolean  @default(false) @map("is_revoked")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("refresh_tokens")
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entity     String?
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+  @@index([userId])
+  @@index([action])
+}
+
+// ----------------------------------------------------------
+// AUTHENTICATION & RBAC MODELS (Auth & RBAC Module)
+// ----------------------------------------------------------
+// Design note: `User.role` (UserRole enum) remains the fast,
+// primary field used for JWT payloads and coarse-grained route
+// authorization (see role.middleware.js) so existing Phase 1
+// behavior is preserved unchanged.
+//
+// The Role / Permission / RolePermission tables below add a
+// SECOND, granular layer on top of that: each of the 3 roles
+// (ADMIN, MANAGER, CASHIER) owns a catalog of fine-grained
+// permission codes (e.g. "users:create", "users:delete") that
+// can be checked via permission.middleware.js for actions that
+// need more precision than a role name alone. Role.name is kept
+// in sync with the UserRole enum (1:1) by the seed script.
+// ----------------------------------------------------------
+
+model Role {
+  id          String   @id @default(uuid())
+  name        UserRole @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String     @map("role_id")
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId String     @map("permission_id")
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+  @@index([roleId])
+  @@index([permissionId])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  used      Boolean  @default(false)
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("password_reset_tokens")
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ==========================================================
+// CORE RETAIL MANAGEMENT MODULE
+// ==========================================================
+// Extends the Phase 1 foundation + Auth & RBAC module above.
+// EXISTING MODELS/FIELDS ABOVE THIS LINE ARE NOT MODIFIED.
+//
+// Design note on User references (Sale.userId, Notification.userId,
+// Report.generatedBy): these are intentionally PLAIN scalar columns
+// (no Prisma `@relation`) rather than a formal relation back onto
+// `User`. This lets this module reference "who did this" without
+// touching the existing User model or its relations, per the
+// "do not modify previous authentication architecture" requirement.
+// Referential integrity for these columns is still enforced at the
+// database level via a plain FOREIGN KEY added in the migration SQL.
+// ==========================================================
+
+// ----------------------------------------------------------
+// RETAIL ENUMS
+// ----------------------------------------------------------
+
+enum SaleStatus {
+  COMPLETED
+  REFUNDED
+  VOIDED
+  PENDING
+}
+
+enum InventoryMovementType {
+  SALE
+  RESTOCK
+  VOID_RESTORE
+  REFUND_RESTORE
+  ADJUSTMENT
+  IMPORT_ROLLBACK
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  MOBILE_WALLET
+  BANK_TRANSFER
+}
+
+enum BusinessInsightType {
+  SALES_TREND
+  INVENTORY_ALERT
+  INVENTORY_OVERSTOCK
+  CUSTOMER_BEHAVIOR
+  REVENUE_ANALYSIS
+  PRODUCT_PERFORMANCE
+}
+
+enum ForecastType {
+  DEMAND_FORECAST
+  SALES_FORECAST
+  REVENUE_FORECAST
+  INVENTORY_FORECAST
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  ALERT
+  SUCCESS
+}
+
+enum ReportType {
+  SALES_REPORT
+  INVENTORY_REPORT
+  FINANCIAL_REPORT
+  ANALYTICS_REPORT
+  CUSTOM
+}
+
+enum VideoStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum TrackingObjectType {
+  PERSON
+  CART
+  STAFF
+  UNKNOWN
+}
+
+// ----------------------------------------------------------
+// CATALOG & INVENTORY
+// ----------------------------------------------------------
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  parentId    String?   @map("parent_id")
+  parent      Category? @relation("CategoryToSubcategory", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Category[] @relation("CategoryToSubcategory")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  products Product[]
+
+  @@map("categories")
+  @@index([parentId])
+  @@index([isActive])
+  @@index([name])
+}
+
+model Supplier {
+  id            String   @id @default(uuid())
+  name          String
+  contactPerson String?  @map("contact_person")
+  email         String?  @unique
+  phone         String?
+  address       String?
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  products Product[]
+
+  @@map("suppliers")
+  @@index([isActive])
+  @@index([name])
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  sku         String   @unique
+  name        String
+  description String?
+  barcode     String?  @unique
+  imageUrl    String?  @map("image_url")
+  unit        String   @default("pcs")
+  costPrice   Decimal  @map("cost_price") @db.Decimal(12, 2)
+  unitPrice   Decimal  @map("unit_price") @db.Decimal(12, 2)
+  taxRate     Decimal  @default(0) @map("tax_rate") @db.Decimal(5, 2)
+  isActive    Boolean  @default(true) @map("is_active")
+
+  categoryId String?   @map("category_id")
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  supplierId String?   @map("supplier_id")
+  supplier   Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  inventory  Inventory?
+  movements  InventoryMovement[]
+  saleItems  SaleItem[]
+  forecasts  Forecast[]
+
+  @@map("products")
+  @@index([categoryId])
+  @@index([supplierId])
+  @@index([isActive])
+}
+
+model Inventory {
+  id               String   @id @default(uuid())
+  productId        String   @unique @map("product_id")
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity         Int      @default(0)
+  reorderLevel     Int      @default(10) @map("reorder_level")
+  reorderQuantity  Int      @default(50) @map("reorder_quantity")
+  location         String?  @default("Main Warehouse")
+  lastRestockedAt  DateTime? @map("last_restocked_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("inventory")
+  @@index([quantity])
+}
+
+model InventoryMovement {
+  id               String                @id @default(uuid())
+  productId        String                @map("product_id")
+  product          Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type             InventoryMovementType
+  quantityDelta    Int                   @map("quantity_delta")
+  previousQuantity Int                   @map("previous_quantity")
+  newQuantity      Int                   @map("new_quantity")
+  referenceId      String?               @map("reference_id")
+  reason           String?
+  createdById      String?               @map("created_by_id")
+  createdAt        DateTime              @default(now()) @map("created_at")
+
+  @@map("inventory_movements")
+  @@index([productId])
+  @@index([type])
+  @@index([createdAt])
+  @@index([referenceId])
+}
+
+// ----------------------------------------------------------
+// CUSTOMERS & SALES
+// ----------------------------------------------------------
+
+model Customer {
+  id            String   @id @default(uuid())
+  fullName      String   @map("full_name")
+  email         String?  @unique
+  phone         String?  @unique
+  address       String?
+  loyaltyPoints Int      @default(0) @map("loyalty_points")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  sales Sale[]
+
+  @@map("customers")
+  @@index([isActive])
+}
+
+model Sale {
+  id            String        @id @default(uuid())
+  invoiceNumber String        @unique @map("invoice_number")
+
+  customerId String?   @map("customer_id")
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  // Cashier who processed the sale. Plain FK to users.id — see module
+  // header note. Not a Prisma relation so the existing User model is
+  // left untouched.
+  userId String @map("user_id")
+
+  status        SaleStatus    @default(COMPLETED)
+  paymentMethod PaymentMethod @default(CASH) @map("payment_method")
+
+  subtotal   Decimal @db.Decimal(12, 2)
+  taxTotal   Decimal @default(0) @map("tax_total") @db.Decimal(12, 2)
+  discount   Decimal @default(0) @db.Decimal(12, 2)
+  grandTotal Decimal @map("grand_total") @db.Decimal(12, 2)
+
+  notes String?
+
+  // Actual transaction date/time. Defaults to now() for sales created
+  // in-app, but is set explicitly by the Sales Import Center so
+  // historical sales imported from external retail software keep
+  // their real date instead of the row's DB insert time (createdAt).
+  saleDate DateTime @default(now()) @map("sale_date")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  items SaleItem[]
+
+  @@map("sales")
+  @@index([customerId])
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([saleDate])
+  @@index([status, saleDate])
+  @@index([userId, status, saleDate])
+}
+
+model SaleItem {
+  id String @id @default(uuid())
+
+  saleId String @map("sale_id")
+  sale   Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  productId String  @map("product_id")
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  quantity  Int
+  unitPrice Decimal @map("unit_price") @db.Decimal(12, 2)
+  discount  Decimal @default(0) @db.Decimal(12, 2)
+  subtotal  Decimal @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("sale_items")
+  @@index([saleId])
+  @@index([productId])
+}
+
+// ----------------------------------------------------------
+// AI / BUSINESS INTELLIGENCE
+// ----------------------------------------------------------
+
+model BusinessInsight {
+  id          String              @id @default(uuid())
+  title       String
+  type        BusinessInsightType
+  description String              @db.Text
+  metricValue Decimal?            @map("metric_value") @db.Decimal(14, 2)
+  periodStart DateTime            @map("period_start")
+  periodEnd   DateTime            @map("period_end")
+  generatedAt DateTime            @default(now()) @map("generated_at")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  @@map("business_insights")
+  @@index([type])
+  @@index([periodStart, periodEnd])
+  @@index([generatedAt])
+  @@index([type, generatedAt])
+}
+
+model Forecast {
+  id               String       @id @default(uuid())
+  type             ForecastType
+
+  productId String?  @map("product_id")
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  periodStart      DateTime @map("period_start")
+  periodEnd        DateTime @map("period_end")
+  predictedValue   Decimal  @map("predicted_value") @db.Decimal(14, 2)
+  lowerBound       Decimal? @map("lower_bound") @db.Decimal(14, 2)
+  upperBound       Decimal? @map("upper_bound") @db.Decimal(14, 2)
+  confidenceScore  Decimal  @default(0) @map("confidence_score") @db.Decimal(5, 2)
+  generatedAt      DateTime @default(now()) @map("generated_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("forecasts")
+  @@index([type])
+  @@index([productId])
+  @@index([type, periodStart])
+}
+
+model Notification {
+  id      String           @id @default(uuid())
+
+  // Recipient user. Plain FK to users.id — see module header note.
+  userId  String           @map("user_id")
+
+  title   String
+  message String           @db.Text
+  type    NotificationType @default(INFO)
+  isRead  Boolean          @default(false) @map("is_read")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("notifications")
+  @@index([userId])
+  @@index([isRead])
+}
+
+model Report {
+  id     String     @id @default(uuid())
+  title  String
+  type   ReportType
+
+  // Author user. Plain FK to users.id — see module header note.
+  generatedBy String @map("generated_by")
+
+  fileUrl     String?  @map("file_url")
+  periodStart DateTime? @map("period_start")
+  periodEnd   DateTime? @map("period_end")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("reports")
+  @@index([type])
+  @@index([generatedBy])
+}
+
+// ----------------------------------------------------------
+// COMPUTER VISION / CCTV ANALYTICS
+// ----------------------------------------------------------
+
+model Video {
+  id              String      @id @default(uuid())
+  title           String
+  sourceUrl       String      @map("source_url")
+  cameraLocation  String?     @map("camera_location")
+  durationSeconds Int?        @map("duration_seconds")
+  status          VideoStatus @default(PENDING)
+  recordedAt      DateTime?   @map("recorded_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  // ---- CV Service upload/processing tracking ----
+  // Populated when a video arrives via POST /videos/upload (proxied
+  // to the Python cv-service - see modules/videos/cv.client.js)
+  // rather than manually registered with just a sourceUrl. All
+  // nullable so manually-registered videos (no file upload) are
+  // unaffected.
+  cvJobId          String?  @map("cv_job_id") // cv-service job id, used to poll /video/status/:jobId
+  originalFileName String?  @map("original_file_name")
+  fileSizeMb       Float?   @map("file_size_mb")
+  fps              Float?
+  frameWidth       Int?     @map("frame_width")
+  frameHeight      Int?     @map("frame_height")
+  frameCount       Int?     @map("frame_count")
+  framesExtracted  Int?     @map("frames_extracted")
+  processingStage  String?  @map("processing_stage") // queued/validating/extracting_metadata/extracting_frames/completed/failed
+  processingError  String?  @map("processing_error") @db.Text
+  progress         Int?
+  trafficLevel     String?  @map("traffic_level")
+  peakTrafficWindow String? @map("peak_traffic_window")
+  mostActiveZone   String?  @map("most_active_zone")
+  heatmapGrid      Json?    @map("heatmap_grid")
+  zonesConfig      Json?    @map("zones_config")
+  inCount          Int?     @map("in_count")
+  outCount         Int?     @map("out_count")
+  lineConfig       Json?    @map("line_config")
+
+  visitorAnalytics  VisitorAnalytics[]
+  heatmapAnalytics  HeatmapAnalytics[]
+  queueAnalytics    QueueAnalytics[]
+  trackingAnalytics TrackingAnalytics[]
+
+  @@map("videos")
+  @@index([status])
+  @@index([cvJobId])
+}
+
+model VisitorAnalytics {
+  id     String  @id @default(uuid())
+  videoId String? @map("video_id")
+  video   Video?  @relation(fields: [videoId], references: [id], onDelete: SetNull)
+
+  date                DateTime
+  totalVisitors        Int      @default(0) @map("total_visitors")
+  newVisitors           Int      @default(0) @map("new_visitors")
+  returningVisitors     Int      @default(0) @map("returning_visitors")
+  avgDwellTimeSeconds   Int      @default(0) @map("avg_dwell_time_seconds")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("visitor_analytics")
+  @@index([videoId])
+  @@index([date])
+}
+
+model HeatmapAnalytics {
+  id              String   @id @default(uuid())
+  videoId         String?  @map("video_id")
+  video           Video?   @relation(fields: [videoId], references: [id], onDelete: SetNull)
+
+  zoneName        String   @map("zone_name")
+  intensityScore  Decimal  @map("intensity_score") @db.Decimal(6, 2)
+  avgDwellSeconds Float?   @map("avg_dwell_seconds")
+  date            DateTime
+
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("heatmap_analytics")
+  @@index([videoId])
+  @@index([date])
+}
+
+model QueueAnalytics {
+  id      String  @id @default(uuid())
+  videoId String? @map("video_id")
+  video   Video?  @relation(fields: [videoId], references: [id], onDelete: SetNull)
+
+  queueName         String   @map("queue_name")
+  avgWaitTimeSeconds Int     @default(0) @map("avg_wait_time_seconds")
+  maxQueueLength     Int     @default(0) @map("max_queue_length")
+  date               DateTime
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("queue_analytics")
+  @@index([videoId])
+  @@index([date])
+}
+
+model TrackingAnalytics {
+  id      String  @id @default(uuid())
+  videoId String? @map("video_id")
+  video   Video?  @relation(fields: [videoId], references: [id], onDelete: SetNull)
+
+  objectType TrackingObjectType @default(PERSON) @map("object_type")
+  trackId    String             @map("track_id")
+  path       Json?
+  dwellSeconds Float?           @map("dwell_seconds")
+  zonesVisited String?          @map("zones_visited")
+  enteredAt  DateTime           @map("entered_at")
+  exitedAt   DateTime?          @map("exited_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("tracking_analytics")
+  @@index([videoId])
+  @@index([objectType])
+}
+
+// ==========================================================
+// SALES IMPORT CENTER MODULE
+// Adds ImportLog only. Since this project has no in-app POS,
+// Products/Customers/Inventory/Sales records arrive via file
+// import from external retail software (CSV/Excel). ImportLog
+// tracks every import batch for preview/history/rollback.
+//
+// `importedById` is a plain FK to users.id (not a Prisma relation),
+// following the exact convention already used by Sale.userId in
+// the Core Retail Management module, so the User model is not
+// touched by this module either.
+// ==========================================================
+
+enum ImportType {
+  PRODUCTS
+  CUSTOMERS
+  INVENTORY
+  SALES
+}
+
+enum ImportFormat {
+  CSV
+  EXCEL
+}
+
+enum ImportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  ROLLED_BACK
+}
+
+model ImportLog {
+  id     String       @id @default(uuid())
+  type   ImportType
+  format ImportFormat
+  status ImportStatus @default(PENDING)
+
+  fileName String @map("file_name")
+
+  totalRows     Int @default(0) @map("total_rows")
+  processedRows Int @default(0) @map("processed_rows")
+  importedRows  Int @default(0) @map("imported_rows")
+  skippedRows   Int @default(0) @map("skipped_rows")
+  failedRows    Int @default(0) @map("failed_rows")
+
+  // Snapshot of duplicate/invalid rows and per-row errors, for the
+  // Import Logs / Import History UI (kept small: capped sample, not
+  // the full file).
+  errorLog Json? @map("error_log")
+
+  // IDs of every record this batch created, so a failed/unwanted
+  // import can be surgically rolled back without touching data from
+  // other imports.
+  createdRecordIds Json? @map("created_record_ids")
+
+  // Plain FK, no relation() — see module header note above.
+  importedById String @map("imported_by_id")
+
+  startedAt   DateTime? @map("started_at")
+  completedAt DateTime? @map("completed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("import_logs")
+  @@index([type])
+  @@index([status])
+  @@index([importedById])
+}
+
+// ==========================================================
+// AI INSIGHTS MODULE (Python/FastAPI ai-service)
+// ==========================================================
+// Adds the tables the `ai-service` (FastAPI + scikit-learn/XGBoost/
+// Prophet) writes its results into, plus a small model registry.
+// Two forecasting features (Sales Forecasting, Inventory Prediction)
+// deliberately reuse the EXISTING `Forecast` model above
+// (ForecastType.SALES_FORECAST / REVENUE_FORECAST for sales,
+// ForecastType.INVENTORY_FORECAST for inventory) instead of adding
+// new tables, since that's exactly what it was designed for.
+// Business Insights reuses the existing `BusinessInsight` model the
+// same way. Only the three genuinely new prediction shapes —
+// Customer Segmentation, Product Recommendation, Sales Anomaly Detection —
+// get new tables here.
+//
+// All FKs below (customer_id, product_id, recommended_product_id,
+// sale_id, reviewed_by_id) are PLAIN scalar columns with a real
+// database-level FOREIGN KEY (added in the migration SQL) but no
+// Prisma `@relation` — the exact convention already used for
+// Sale.userId / Notification.userId / ImportLog.importedById above,
+// so no existing model (Customer, Product, Sale, User) needs to be
+// touched to add this module.
+//
+// The `ai-service` writes rows into these tables directly via
+// SQLAlchemy (it owns the ML training/inference), using the same
+// column names/types Prisma generates here. The Node backend only
+// ever READS them through Prisma (see modules/customer-segments,
+// modules/product-recommendations, modules/sales-anomalies,
+// modules/ml-models) and triggers train/predict jobs by calling the
+// ai-service's REST API — see modules/ai-insights/ai.client.js.
+// ==========================================================
+
+enum CustomerSegmentLabel {
+  CHAMPIONS
+  LOYAL_CUSTOMERS
+  POTENTIAL_LOYALIST
+  NEW_CUSTOMERS
+  AT_RISK
+  CANT_LOSE
+  HIBERNATING
+  LOST
+}
+
+enum AnomalySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum MLModelStatus {
+  TRAINING
+  READY
+  FAILED
+  STALE
+}
+
+model CustomerSegment {
+  id     String @id @default(uuid())
+
+  // Plain FK -> customers.id (see module header note above).
+  customerId String @map("customer_id")
+
+  segment CustomerSegmentLabel
+
+  // Raw RFM inputs computed over the training window.
+  recency   Int     // days since the customer's most recent purchase
+  frequency Int     // number of completed purchases in the window
+  monetary  Decimal @db.Decimal(14, 2) // total spend in the window
+
+  // 1-5 quintile scores (higher = better) used to derive `segment`.
+  recencyScore   Int @map("recency_score")
+  frequencyScore Int @map("frequency_score")
+  monetaryScore  Int @map("monetary_score")
+
+  clusterId    Int?    @map("cluster_id") // KMeans cluster label, for analyst drill-down
+  modelVersion String? @map("model_version")
+
+  generatedAt DateTime @default(now()) @map("generated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("customer_segments")
+  @@unique([customerId])
+  @@index([segment])
+  @@index([clusterId])
+}
+
+model ProductRecommendation {
+  id String @id @default(uuid())
+
+  // Plain FKs -> products.id (see module header note above).
+  productId            String @map("product_id")             // anchor / "customers who bought this" product
+  recommendedProductId String @map("recommended_product_id") // the recommended product
+
+  score        Decimal @db.Decimal(6, 4) // similarity / co-purchase confidence, 0-1
+  rank         Int     @default(1) // 1 = strongest recommendation for this productId
+  algorithm    String  @default("item_based_cf") @map("algorithm")
+  modelVersion String? @map("model_version")
+
+  generatedAt DateTime @default(now()) @map("generated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("product_recommendations")
+  @@unique([productId, recommendedProductId])
+  @@index([productId, rank])
+  @@index([recommendedProductId])
+}
+
+// Flags statistically unusual sales transactions for human review.
+// These are POTENTIAL ANOMALIES ONLY — an elevated anomalyScore means
+// "this transaction looks different from the store's normal pattern,"
+// not a confirmed instance of fraud. Never surface this data with
+// fraud/theft language; always frame it as "unusual pattern, worth a
+// look" and let a human reviewer make the actual determination.
+model SalesAnomaly {
+  id String @id @default(uuid())
+
+  // Plain FK -> sales.id (see module header note above).
+  saleId String @map("sale_id")
+
+  anomalyScore Decimal         @map("anomaly_score") @db.Decimal(5, 2) // 0-100
+  severity     AnomalySeverity
+
+  // Structured, human-readable list of the rules/features that fired,
+  // e.g. [{ "reason": "Unusually high discount", "weight": 0.32 }].
+  reasons Json?
+
+  isReviewed Boolean @default(false) @map("is_reviewed")
+
+  // Plain FK -> users.id (see module header note above).
+  reviewedById String?   @map("reviewed_by_id")
+  reviewedAt   DateTime? @map("reviewed_at")
+
+  modelVersion String? @map("model_version")
+  detectedAt   DateTime @default(now()) @map("detected_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("sales_anomalies")
+  @@unique([saleId])
+  @@index([severity])
+  @@index([isReviewed])
+}
+
+model MLModel {
+  id      String        @id @default(uuid())
+  name    String        // e.g. "sales_forecast_prophet", "customer_segmentation_kmeans"
+  version String        // e.g. "20260809131500"
+  status  MLModelStatus @default(TRAINING)
+
+  metrics    Json? // e.g. { "mae": 12.4, "rmse": 18.1, "silhouetteScore": 0.41 }
+  paramsJson Json? @map("params_json") // hyperparameters / training window used
+
+  trainingRows Int?      @map("training_rows")
+  errorMessage String?   @map("error_message") @db.Text
+  trainedAt    DateTime? @map("trained_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("ml_models")
+  @@unique([name, version])
+  @@index([name, status])
+}
+
+// ----------------------------------------------------------
+// AI ASSISTANT MODULE (Chatbot)
+// LangChain + FAISS + Sentence Transformers powered assistant
+// (ai-service/app/assistant/). Stores each Q&A turn so the
+// frontend can show chat history and so support/audit can review
+// what the assistant told a user. `userId` is a plain FK to
+// users.id, matching the established convention (see Sale.userId)
+// so the User model itself is never modified.
+// ----------------------------------------------------------
+
+model AssistantMessage {
+  id String @id @default(uuid())
+
+  userId String @map("user_id")
+
+  question String @db.Text
+  answer   String @db.Text
+
+  // Matched tool name (e.g. "today_sales") or "general" for the RAG
+  // fallback path — see ai-service/app/assistant/agent.py.
+  intent     String
+  confidence Decimal @default(0) @db.Decimal(4, 3)
+
+  // Structured data the answer was grounded in, exactly as returned
+  // by the matched tool/RAG retrieval — lets the frontend optionally
+  // render a small table/chip alongside the chat bubble.
+  data Json?
+
+  llmBacked Boolean @default(false) @map("llm_backed")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("assistant_messages")
+  @@index([userId])
+  @@index([intent])
+  @@index([createdAt])
+}
