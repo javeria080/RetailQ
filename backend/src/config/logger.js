@@ -23,6 +23,12 @@ const logFormat = winston.format.combine(
 );
 
 const transports = [
+  new winston.transports.Console({
+    format:
+      NODE_ENV !== 'production'
+        ? winston.format.combine(winston.format.colorize(), logFormat)
+        : logFormat,
+  }),
   new winston.transports.DailyRotateFile({
     filename: path.join(LOG_DIR, 'error-%DATE%.log'),
     datePattern: 'YYYY-MM-DD',
@@ -37,14 +43,6 @@ const transports = [
     maxSize: '20m',
   }),
 ];
-
-if (NODE_ENV !== 'production') {
-  transports.push(
-    new winston.transports.Console({
-      format: winston.format.combine(winston.format.colorize(), logFormat),
-    })
-  );
-}
 
 const logger = winston.createLogger({
   level: LOG_LEVEL,

@@ -19,11 +19,21 @@ const apiRouter = require('./routes/index');
 const app = express();
 app.set('trust proxy', 1);
 
+const allowedOrigins = String(env.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 // ---- Security & Core Middleware ----
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(
   cors({
-    origin: env.CORS_ORIGIN,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
     exposedHeaders: [
       'Content-Disposition',
