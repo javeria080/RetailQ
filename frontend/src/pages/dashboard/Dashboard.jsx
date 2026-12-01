@@ -30,7 +30,7 @@ import dashboardApi from '../../api/dashboard.api';
 import { salesApi, inventoryApi, notificationsApi, businessInsightsApi } from '../../api/retail.api';
 import importsApi from '../../api/imports.api';
 import fetchAllPages from '../../utils/fetchAllPages';
-import { formatCurrency, formatDateTime, StatusChipColor } from '../../utils/retailConstants';
+import { formatCurrency, formatDateTime, formatPaymentMethod, StatusChipColor } from '../../utils/retailConstants';
 import {
   buildInventoryOutflowTrend,
   buildInventoryInflowTrend,
@@ -50,7 +50,7 @@ import LowStockTable from '../../components/dashboard/LowStockTable.jsx';
 import RecentImportsList from '../../components/dashboard/RecentImportsList.jsx';
 import NotificationsList from '../../components/dashboard/NotificationsList.jsx';
 import AiInsightsBanner from '../../components/dashboard/AiInsightsBanner.jsx';
-import { QUICK_QUESTIONS } from '../../components/assistant/ChatWidget.jsx';
+import { getQuickQuestionsForRole } from '../../components/assistant/ChatWidget.jsx';
 
 const TREND_WINDOWS = [7, 14, 30];
 
@@ -154,7 +154,7 @@ function CashierDashboard({ user, stats, inventoryRows, notifications, loading, 
                 <div>
                   <p className="font-medium text-gray-800 dark:text-slate-100">{sale.invoiceNumber}</p>
                   <p className="text-xs text-gray-400">
-                    {sale.customerName} · {sale.paymentMethod} · {formatDateTime(sale.saleDate)}
+                    {sale.customerName} · {formatPaymentMethod(sale.paymentMethod)} · {formatDateTime(sale.saleDate)}
                   </p>
                 </div>
                 <div className="text-right">
@@ -368,34 +368,41 @@ function Dashboard() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <ToggleButtonGroup
-            size="small"
-            value={rangeMode === 'custom' ? 'custom' : trendDays}
-            exclusive
-            onChange={(_e, val) => {
-              if (!val) return;
-              if (val === 'custom') {
-                setRangeMode('custom');
-                if (!customStart) setCustomStart(stats?.period?.startDate || '');
-                if (!customEnd) setCustomEnd(stats?.period?.endDate || '');
-              } else {
-                setRangeMode('preset');
-                setTrendDays(val);
-              }
-            }}
-          >
-            {TREND_WINDOWS.map((d) => (
-              <ToggleButton key={d} value={d} className="!text-xs !px-3">
-                {d}D
+        <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-nowrap">
+            <ToggleButtonGroup
+              size="small"
+              value={rangeMode === 'custom' ? 'custom' : trendDays}
+              exclusive
+              onChange={(_e, val) => {
+                if (!val) return;
+                if (val === 'custom') {
+                  setRangeMode('custom');
+                  if (!customStart) setCustomStart(stats?.period?.startDate || '');
+                  if (!customEnd) setCustomEnd(stats?.period?.endDate || '');
+                } else {
+                  setRangeMode('preset');
+                  setTrendDays(val);
+                }
+              }}
+            >
+              {TREND_WINDOWS.map((d) => (
+                <ToggleButton key={d} value={d} className="!text-xs !px-3 whitespace-nowrap">
+                  {d}D
+                </ToggleButton>
+              ))}
+              <ToggleButton value="custom" className="!text-xs !px-3 whitespace-nowrap">
+                Custom
               </ToggleButton>
-            ))}
-            <ToggleButton value="custom" className="!text-xs !px-3">
-              Custom
-            </ToggleButton>
-          </ToggleButtonGroup>
+            </ToggleButtonGroup>
+            <Tooltip title="Refresh dashboard" placement="bottom">
+              <IconButton onClick={handleRefresh} disabled={refreshing || loading} size="small" aria-label="Refresh dashboard">
+                <RefreshIcon fontSize="small" className={refreshing ? 'animate-spin' : ''} />
+              </IconButton>
+            </Tooltip>
+          </div>
           {rangeMode === 'custom' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <TextField
                 size="small"
                 type="date"
@@ -416,11 +423,6 @@ function Dashboard() {
               />
             </div>
           )}
-          <Tooltip title="Refresh dashboard">
-            <IconButton onClick={handleRefresh} disabled={refreshing || loading} size="small">
-              <RefreshIcon fontSize="small" className={refreshing ? 'animate-spin' : ''} />
-            </IconButton>
-          </Tooltip>
         </div>
       </div>
 
@@ -586,7 +588,7 @@ function Dashboard() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {QUICK_QUESTIONS.map((q) => (
+            {getQuickQuestionsForRole(user?.role).map((q) => (
               <Chip
                 key={q}
                 label={q}

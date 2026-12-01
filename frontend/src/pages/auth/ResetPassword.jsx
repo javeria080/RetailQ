@@ -9,6 +9,13 @@ import { TextField, Button, Alert, Link, IconButton, InputAdornment, CircularPro
 import { Visibility, VisibilityOff, LockOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import authApi from '../../api/auth.api';
 
+const AUTH_INPUT_SX = {
+  '& .MuiOutlinedInput-root': {
+    bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'rgba(139,92,246,0.08)' : '#f5f3ff'),
+    '& fieldset': { borderColor: (theme) => (theme.palette.mode === 'dark' ? 'rgba(139,92,246,0.25)' : '#ede9fe') },
+  },
+};
+
 function passwordIssues(password) {
   const issues = [];
   if (password.length < 8) issues.push('at least 8 characters');
@@ -93,14 +100,15 @@ function ResetPassword() {
         </Alert>
       )}
 
+      <p className="text-xs font-semibold tracking-wide text-gray-500 dark:text-slate-400 mb-1.5">NEW PASSWORD</p>
       <TextField
         fullWidth
-        label="New Password"
         type={showPassword ? 'text' : 'password'}
         name="newPassword"
+        placeholder="Enter new password"
         value={form.newPassword}
         onChange={handleChange}
-        margin="normal"
+        sx={AUTH_INPUT_SX}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
@@ -117,14 +125,15 @@ function ResetPassword() {
         }}
       />
 
+      <p className="text-xs font-semibold tracking-wide text-gray-500 dark:text-slate-400 mt-4 mb-1.5">CONFIRM NEW PASSWORD</p>
       <TextField
         fullWidth
-        label="Confirm New Password"
         type={showPassword ? 'text' : 'password'}
         name="confirmPassword"
+        placeholder="Confirm new password"
         value={form.confirmPassword}
         onChange={handleChange}
-        margin="normal"
+        sx={AUTH_INPUT_SX}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
@@ -140,9 +149,21 @@ function ResetPassword() {
         variant="contained"
         size="large"
         disabled={loading}
-        sx={{ mt: 3, py: 1.2 }}
+        sx={{
+          mt: 3,
+          py: 1.4,
+          ...(loading
+            ? {
+                '&.Mui-disabled': {
+                  backgroundImage: 'linear-gradient(135deg, #6d28d9 0%, #8b5cf6 100%)',
+                  color: '#ffffff',
+                  opacity: 0.9,
+                },
+              }
+            : {}),
+        }}
       >
-        {loading ? <CircularProgress size={22} color="inherit" /> : 'Reset Password'}
+        {loading ? <CircularProgress size={22} sx={{ color: '#ffffff' }} /> : 'Reset Password'}
       </Button>
 
       <div className="text-center mt-5">

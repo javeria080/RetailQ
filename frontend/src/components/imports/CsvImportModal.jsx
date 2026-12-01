@@ -347,8 +347,7 @@ export function ImportWorkflowPanel({ activeType, onCompleted }) {
 
           <div className="flex items-center gap-2 flex-wrap">
             {importMode === 'file' ? (
-              <Button size="small" variant="outlined" component="label" startIcon={<UploadFileIcon />}>
-                {file ? file.name : 'Choose CSV / Excel File'}
+              <>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -356,7 +355,15 @@ export function ImportWorkflowPanel({ activeType, onCompleted }) {
                   accept=".csv,.xlsx,.xls"
                   onChange={handleFileChange}
                 />
-              </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<UploadFileIcon />}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {file ? file.name : 'Choose CSV / Excel File'}
+                </Button>
+              </>
             ) : (
               <TextField
                 size="small"

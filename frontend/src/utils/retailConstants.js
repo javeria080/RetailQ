@@ -98,6 +98,63 @@ export function formatDateTime(value) {
   });
 }
 
+export function formatDateTimeWithSeconds(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+export function formatDuration(seconds) {
+  if (seconds === null || seconds === undefined || seconds === '') return '—';
+  const total = Math.max(0, Math.round(Number(seconds)));
+  if (Number.isNaN(total)) return '—';
+  if (total < 60) return `${total}s`;
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  return `${m}m ${s}s`;
+}
+
+export function formatPaymentMethod(value) {
+  if (!value) return '—';
+  const match = PAYMENT_METHOD_OPTIONS.find((opt) => opt.value === value);
+  if (match) return match.label;
+  return String(value)
+    .toLowerCase()
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+export function formatModelName(name) {
+  if (!name) return '—';
+  const map = {
+    sales_forecast: 'Sales Forecast Model',
+    sales_forecast_prophet: 'Sales Forecast (Prophet)',
+    sales_forecast_xgboost: 'Sales Forecast (XGBoost)',
+    inventory_prediction: 'Inventory Demand Model',
+    customer_segmentation: 'Customer Segmentation (RFM + KMeans)',
+    product_recommendation: 'Product Recommendation (CF)',
+    product_recommendations: 'Product Recommendations (CF)',
+    sales_anomaly_detection: 'Sales Anomaly Detection (Isolation Forest)',
+    anomaly_detection: 'Sales Anomaly Detection',
+    business_insights: 'Business Insights Analyzer',
+  };
+  if (map[name]) return map[name];
+  return String(name)
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export function StatusChipColor(status) {
   const map = {
     COMPLETED: 'success',

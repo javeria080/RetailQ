@@ -224,20 +224,29 @@ async function seedRetailData(prisma, { adminId, managerId, cashierId }) {
   console.log(`Seeded ${forecastCount} forecasts`);
 
   // ---- Notifications ----
-  const notificationTemplates = [
+  const sharedFloorNotifications = [
     { type: 'ALERT', title: 'Low stock warning', message: 'Several products have fallen below their reorder level.' },
-    { type: 'INFO', title: 'Weekly report ready', message: 'Your weekly sales report has been generated.' },
     { type: 'SUCCESS', title: 'Sale completed', message: 'A large sale was just completed at checkout.' },
+  ];
+  const managementNotifications = [
+    ...sharedFloorNotifications,
+    { type: 'INFO', title: 'Weekly report ready', message: 'Your weekly sales report has been generated.' },
     { type: 'WARNING', title: 'Supplier delay', message: 'A supplier shipment is running behind schedule.' },
   ];
   let notificationCount = 0;
-  for (const userId of [adminId, managerId, cashierId]) {
-    for (const template of notificationTemplates) {
+  for (const userId of [adminId, managerId]) {
+    for (const template of managementNotifications) {
       await prisma.notification.create({
         data: { userId, ...template, isRead: Math.random() < 0.4 },
       });
       notificationCount += 1;
     }
+  }
+  for (const template of sharedFloorNotifications) {
+    await prisma.notification.create({
+      data: { userId: cashierId, ...template, isRead: Math.random() < 0.4 },
+    });
+    notificationCount += 1;
   }
   console.log(`Seeded ${notificationCount} notifications`);
 
@@ -304,13 +313,15 @@ async function seedRetailData(prisma, { adminId, managerId, cashierId }) {
   for (const video of videos) {
     for (let d = 0; d < 5; d += 1) {
       const date = daysAgo(d);
+      const newVisitors = randomInt(20, 150);
+      const returningVisitors = randomInt(10, 120);
       await prisma.visitorAnalytics.create({
         data: {
           videoId: video.id,
           date,
-          totalVisitors: randomInt(80, 400),
-          newVisitors: randomInt(20, 150),
-          returningVisitors: randomInt(10, 120),
+          totalVisitors: newVisitors + returningVisitors,
+          newVisitors,
+          returningVisitors,
           avgDwellTimeSeconds: randomInt(60, 600),
         },
       });

@@ -11,24 +11,40 @@ import { TextField, Button, Alert, Link, CircularProgress } from '@mui/material'
 import { EmailOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import authApi from '../../api/auth.api';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const AUTH_INPUT_SX = {
+  '& .MuiOutlinedInput-root': {
+    bgcolor: (theme) => (theme.palette.mode === 'dark' ? 'rgba(139,92,246,0.08)' : '#f5f3ff'),
+    '& fieldset': { borderColor: (theme) => (theme.palette.mode === 'dark' ? 'rgba(139,92,246,0.25)' : '#ede9fe') },
+  },
+};
+
 function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setFieldError('');
 
-    if (!email) {
-      setError('Email is required');
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setFieldError('Email is required');
+      return;
+    }
+    if (!EMAIL_REGEX.test(trimmed)) {
+      setFieldError('Please enter a valid email address');
       return;
     }
 
     setLoading(true);
     try {
-      await authApi.forgotPassword({ email });
+      await authApi.forgotPassword({ email: trimmed });
       setSubmitted(true);
     } catch (err) {
       // Even on error we avoid leaking whether the account exists;
@@ -68,14 +84,19 @@ function ForgotPassword() {
         </Alert>
       )}
 
+      <p className="text-xs font-semibold tracking-wide text-gray-500 dark:text-slate-400 mb-1.5">EMAIL</p>
       <TextField
         fullWidth
-        label="Email Address"
         type="email"
         placeholder="you@retailq.com"
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        margin="normal"
+        onChange={(e) => {
+          setEmail(e.target.value);
+          if (fieldError) setFieldError('');
+        }}
+        error={!!fieldError}
+        helperText={fieldError}
+        sx={AUTH_INPUT_SX}
         InputProps={{
           startAdornment: <EmailOutlined fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} />,
         }}
@@ -87,9 +108,21 @@ function ForgotPassword() {
         variant="contained"
         size="large"
         disabled={loading}
-        sx={{ mt: 3, py: 1.2 }}
+        sx={{
+          mt: 3,
+          py: 1.4,
+          ...(loading
+            ? {
+                '&.Mui-disabled': {
+                  backgroundImage: 'linear-gradient(135deg, #6d28d9 0%, #8b5cf6 100%)',
+                  color: '#ffffff',
+                  opacity: 0.9,
+                },
+              }
+            : {}),
+        }}
       >
-        {loading ? <CircularProgress size={22} color="inherit" /> : 'Send Reset Link'}
+        {loading ? <CircularProgress size={22} sx={{ color: '#ffffff' }} /> : 'Send Reset Link'}
       </Button>
 
       <div className="text-center mt-5">

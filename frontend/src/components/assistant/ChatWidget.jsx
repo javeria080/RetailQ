@@ -13,15 +13,14 @@ import {
   Chip,
   Tooltip,
   CircularProgress,
-  Fab,
 } from '@mui/material';
-import ChatIcon from '@mui/icons-material/Chat';
 import CloseIcon from '@mui/icons-material/Close';
 import SendIcon from '@mui/icons-material/Send';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
 import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
+import useAuth from '../../hooks/useAuth';
 import { useChatAssistant } from '../../context/ChatAssistantContext.jsx';
 
 export const QUICK_QUESTIONS = [
@@ -34,6 +33,18 @@ export const QUICK_QUESTIONS = [
   'Model Accuracy & Status',
   'Business Insights',
 ];
+
+export const CASHIER_QUICK_QUESTIONS = [
+  "Today's Sales",
+  'Weekly Revenue',
+  'Low Stock Products',
+  'Best-Selling Products',
+  'Inventory Status',
+];
+
+export function getQuickQuestionsForRole(role) {
+  return role === 'CASHIER' ? CASHIER_QUICK_QUESTIONS : QUICK_QUESTIONS;
+}
 
 function formatInlineMarkdown(text) {
   const parts = String(text || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
@@ -134,8 +145,10 @@ function MessageBubble({ message }) {
 }
 
 function ChatWidget() {
-  const { open, messages, sending, openChat, closeChat, sendMessage, askQuickQuestion, clearChat } =
+  const { user } = useAuth();
+  const { open, messages, sending, closeChat, sendMessage, askQuickQuestion, clearChat } =
     useChatAssistant();
+  const quickQuestions = getQuickQuestionsForRole(user?.role);
   const [input, setInput] = useState('');
   const scrollRef = useRef(null);
 
@@ -153,20 +166,6 @@ function ChatWidget() {
   };
 
   return (
-    <>
-      {!open && (
-        <Tooltip title="Ask RETAILQ AI">
-          <Fab
-            color="primary"
-            onClick={openChat}
-            className="!fixed !bottom-6 !right-6 !z-50"
-            aria-label="Open AI Assistant"
-          >
-            <ChatIcon />
-          </Fab>
-        </Tooltip>
-      )}
-
       <Drawer anchor="right" open={open} onClose={closeChat}>
         <div className="w-[380px] max-w-[90vw] h-full flex flex-col bg-white dark:bg-slate-800">
           {/* Header */}
@@ -175,7 +174,11 @@ function ChatWidget() {
               <SmartToyIcon />
               <div>
                 <p className="font-semibold text-sm leading-tight">RETAILQ AI Assistant</p>
-                <p className="text-[11px] text-primary-100 leading-tight">Ask about sales, stock, customers & more</p>
+                <p className="text-[11px] text-primary-100 leading-tight">
+                  {user?.role === 'CASHIER'
+                    ? 'Ask about sales, stock & top sellers'
+                    : 'Ask about sales, stock, customers & more'}
+                </p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -199,7 +202,7 @@ function ChatWidget() {
                   Hi! I can answer questions using your live RETAILQ data. Try one of these:
                 </p>
                 <div className="flex flex-wrap gap-2 justify-center">
-                  {QUICK_QUESTIONS.map((q) => (
+                  {quickQuestions.map((q) => (
                     <Chip key={q} label={q} size="small" onClick={() => askQuickQuestion(q)} clickable />
                   ))}
                 </div>
@@ -221,7 +224,7 @@ function ChatWidget() {
           {/* Quick suggestions (once a conversation exists) */}
           {messages.length > 0 && (
             <div className="px-3 pb-2 flex flex-wrap gap-1.5">
-              {QUICK_QUESTIONS.slice(0, 4).map((q) => (
+              {quickQuestions.slice(0, 4).map((q) => (
                 <Chip
                   key={q}
                   label={q}
@@ -250,7 +253,6 @@ function ChatWidget() {
           </form>
         </div>
       </Drawer>
-    </>
   );
 }
 

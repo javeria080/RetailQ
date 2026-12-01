@@ -196,7 +196,7 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100">{config.title}</h1>
           {config.description && <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">{config.description}</p>}
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
           {!config.hideExportButton && (
             <ExportMenuButton
               columns={config.exportColumns || config.columns}
@@ -214,12 +214,12 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
               }
               fileName={config.resource || config.title}
               sheetName={config.title}
-              disabled={!rows.length && meta.total === 0}
+              disabled={!loading && !rows.length && meta.total === 0}
             />
           )}
           {config.headerExtra && config.headerExtra({ refresh: fetchRows })}
           {canCreate && !config.hideCreateButton && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
+            <Button variant="contained" className="whitespace-nowrap shrink-0" startIcon={<AddIcon />} onClick={openCreate}>
               Add {entityLabel}
             </Button>
           )}
@@ -263,7 +263,7 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
                       <EditOutlinedIcon fontSize="small" />
                     </IconButton>
                   )}
-                  {canDelete && (
+                  {canDelete && (!config.canDeleteRow || config.canDeleteRow(row, user)) && (
                     <IconButton size="small" color="error" onClick={() => askDelete(row)} aria-label="Delete">
                       <DeleteOutlineIcon fontSize="small" />
                     </IconButton>

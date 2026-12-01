@@ -13,6 +13,7 @@ import { rolesForRoute } from './routeAccess.js';
 import Login from '../pages/auth/Login.jsx';
 import ForgotPassword from '../pages/auth/ForgotPassword.jsx';
 import ResetPassword from '../pages/auth/ResetPassword.jsx';
+import NotFoundPage from '../pages/common/NotFoundPage.jsx';
 import Dashboard from '../pages/dashboard/Dashboard.jsx';
 
 // ---- Core Retail Management Module Pages ----
@@ -104,7 +105,7 @@ function AppRoutes() {
       </Route>
 
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }

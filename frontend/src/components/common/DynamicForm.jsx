@@ -15,7 +15,7 @@
  * (products, customers) - the form value is the record's id:
  *   { type: 'autocomplete', listFn: api.list, getFn: api.get, getOptionLabel: (record) => string }
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   TextField,
   MenuItem,
@@ -47,6 +47,7 @@ function FileOrLinkField({ field, value, error, helperText, disabled, onChange }
   const isUploadedPath = typeof value === 'string' && value.startsWith('/api/');
   const [sourceMode, setSourceMode] = useState(isUploadedPath ? 'upload' : 'link');
   const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef(null);
 
   const handleFilePick = async (e) => {
     const file = e.target.files?.[0];
@@ -102,9 +103,15 @@ function FileOrLinkField({ field, value, error, helperText, disabled, onChange }
         />
       ) : (
         <div className="flex items-center gap-2 flex-wrap">
-          <Button size="small" variant="outlined" component="label" startIcon={uploading ? <CircularProgress size={14} /> : <UploadFileIcon />} disabled={disabled || uploading}>
+          <input ref={fileInputRef} type="file" hidden accept={field.accept || '*/*'} onChange={handleFilePick} />
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={uploading ? <CircularProgress size={14} /> : <UploadFileIcon />}
+            disabled={disabled || uploading}
+            onClick={() => fileInputRef.current?.click()}
+          >
             {uploading ? 'Uploading…' : value && isUploadedPath ? 'Replace Uploaded File' : 'Choose Image / File'}
-            <input type="file" hidden accept={field.accept || '*/*'} onChange={handleFilePick} />
           </Button>
           {value && (
             <span className="text-xs text-gray-500 dark:text-slate-400 truncate max-w-xs">{value}</span>

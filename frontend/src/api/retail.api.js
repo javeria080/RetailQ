@@ -73,6 +73,9 @@ export const videosApi = {
   syncAnalytics: (id) => axiosClient.post(`/videos/${id}/sync-analytics`),
   getPreviewFrame: async (id) => {
     const response = await axiosClient.get(`/videos/${id}/preview-frame`, { responseType: 'blob' });
+    if (response.status === 204 || !response.data || response.data.size === 0) {
+      return null;
+    }
     return URL.createObjectURL(response.data);
   },
   listCameras: () => axiosClient.get('/videos/cameras'),

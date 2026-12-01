@@ -26,6 +26,7 @@ import {
   TextField,
   InputAdornment,
   Skeleton,
+  LinearProgress,
   Alert,
   Button,
 } from '@mui/material';
@@ -114,7 +115,9 @@ function DataTable({
         </div>
       )}
 
-      <TableContainer>
+      {loading && rows.length > 0 && <LinearProgress sx={{ height: 2 }} />}
+
+      <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
         <Table size="small">
           <TableHead>
             <TableRow className="bg-primary-50/50 dark:bg-slate-700/30">
@@ -143,8 +146,8 @@ function DataTable({
               )}
             </TableRow>
           </TableHead>
-          <TableBody>
-            {loading ? (
+          <TableBody className={loading && rows.length > 0 ? 'opacity-60 transition-opacity' : ''}>
+            {loading && rows.length === 0 ? (
               Array.from({ length: 5 }).map((_, idx) => (
                 <TableRow key={`skeleton-${idx}`}>
                   {columns.map((col) => (

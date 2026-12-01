@@ -28,11 +28,17 @@ function VisitorAnalyticsPage() {
   const chartData = summaryRows
     .slice(0, 12)
     .reverse()
-    .map((r) => ({
-      name: r.video?.title ? r.video.title.slice(0, 14) : formatDate(r.date),
-      visitors: Number(r.totalVisitors || 0),
-      dwell: Number(r.avgDwellTimeSeconds || 0),
-    }));
+    .map((r) => {
+      const sourceLabel = (r.video?.cameraLocation || r.video?.title || 'CCTV').split('—')[0].trim();
+      const shortDay = r.date
+        ? new Date(r.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+        : '';
+      return {
+        name: shortDay ? `${sourceLabel} (${shortDay})` : sourceLabel,
+        visitors: Number(r.totalVisitors || 0),
+        dwell: Number(r.avgDwellTimeSeconds || 0),
+      };
+    });
 
   const config = {
     title: 'Visitor Analytics',
@@ -101,9 +107,16 @@ function VisitorAnalyticsPage() {
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700">
           <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-100 mb-3">Visitor Count vs. Avg Dwell Time</h2>
           <ResponsiveContainer width="100%" height={220}>
-            <ComposedChart data={chartData}>
+            <ComposedChart data={chartData} margin={{ bottom: 20 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#e5e7eb'} vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#6b7280' }} />
+              <XAxis
+                dataKey="name"
+                interval={0}
+                angle={-20}
+                textAnchor="end"
+                height={56}
+                tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#6b7280' }}
+              />
               <YAxis yAxisId="left" tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#6b7280' }} />
               <YAxis yAxisId="right" orientation="right" unit="s" tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#6b7280' }} />
               <Tooltip

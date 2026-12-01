@@ -21,7 +21,7 @@ import ResourcePage from '../../components/common/ResourcePage.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import VideoUploadDialog from '../../components/dashboard/VideoUploadDialog.jsx';
 import { videosApi } from '../../api/retail.api';
-import { VIDEO_STATUS_OPTIONS, StatusChipColor, formatDate, formatDateTime } from '../../utils/retailConstants';
+import { VIDEO_STATUS_OPTIONS, StatusChipColor, formatDate, formatDateTime, formatDuration } from '../../utils/retailConstants';
 
 const PROCESSING_STAGE_LABELS = {
   queued: 'Queued',
@@ -47,17 +47,32 @@ function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
     pollIntervalMs: 5000, // reflect PROCESSING -> PROCESSED/FAILED without a manual refresh
     headerExtra: () => (
       <>
-        <Button variant="outlined" startIcon={<LinkedCameraOutlinedIcon />} onClick={openLiveDialog}>
-          Live Camera / CCTV
+        <Button
+          variant="outlined"
+          className="whitespace-nowrap shrink-0"
+          startIcon={<LinkedCameraOutlinedIcon />}
+          onClick={openLiveDialog}
+        >
+          Live Camera
         </Button>
-        <Button variant="contained" startIcon={<UploadFileIcon />} onClick={openUploadDialog}>
+        <Button
+          variant="contained"
+          className="whitespace-nowrap shrink-0"
+          startIcon={<UploadFileIcon />}
+          onClick={openUploadDialog}
+        >
           Upload Video
         </Button>
       </>
     ),
     emptyValues: { title: '', sourceUrl: '', cameraLocation: '', durationSeconds: '', status: 'PENDING', recordedAt: '' },
     columns: [
-      { key: 'title', label: 'Title', sortable: true },
+      {
+        key: 'title',
+        label: 'Title',
+        sortable: true,
+        render: (row) => <span className="font-medium block max-w-[180px] truncate" title={row.title}>{row.title}</span>,
+      },
       {
         key: 'sourceType',
         label: 'Source',
@@ -71,36 +86,48 @@ function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
         ),
         exportValue: (row) => row.sourceType || (row.cvJobId ? 'UPLOAD' : 'MANUAL'),
       },
-      { key: 'cameraLocation', label: 'Camera Location' },
+      {
+        key: 'cameraLocation',
+        label: 'Location',
+        render: (row) => row.cameraLocation || 'Main Store',
+        exportValue: (row) => row.cameraLocation || 'Main Store',
+      },
       {
         key: 'status',
         label: 'Status',
-        render: (row) => (
-          <div className="flex flex-col gap-0.5">
-            <Chip size="small" label={row.status} color={StatusChipColor(row.status)} />
-            {row.status === 'PROCESSING' && (
-              <div className="mt-0.5 space-y-0.5">
-                <span className="text-xs text-gray-500 dark:text-slate-400">
-                  {PROCESSING_STAGE_LABELS[row.processingStage] || row.processingStage || 'Processing'}
-                  {row.progress != null ? ` (${row.progress}%)` : ''}
-                </span>
-                {typeof row.progress === 'number' && (
-                  <LinearProgress variant="determinate" value={Math.min(100, row.progress)} sx={{ height: 4, borderRadius: 4 }} />
-                )}
-              </div>
-            )}
-            {row.status === 'FAILED' && row.processingError && (
-              <Tooltip title={row.processingError}>
-                <span className="text-xs text-red-500 truncate max-w-[180px]">{row.processingError}</span>
-              </Tooltip>
-            )}
-          </div>
-        ),
+        render: (row) => {
+          const stageLabel = row.processingStage ? PROCESSING_STAGE_LABELS[row.processingStage] || row.processingStage : '';
+          const showStage = stageLabel && stageLabel.toLowerCase() !== row.status.toLowerCase();
+          return (
+            <div className="flex flex-col gap-0.5">
+              <Chip size="small" label={row.status} color={StatusChipColor(row.status)} />
+              {row.status === 'PROCESSING' && (
+                <div className="mt-0.5 space-y-0.5">
+                  {(showStage || row.progress != null) && (
+                    <span className="text-xs text-gray-500 dark:text-slate-400">
+                      {showStage ? stageLabel : ''}
+                      {row.progress != null ? `${showStage ? ' ' : ''}(${row.progress}%)` : ''}
+                    </span>
+                  )}
+                  {typeof row.progress === 'number' && (
+                    <LinearProgress variant="determinate" value={Math.min(100, row.progress)} sx={{ height: 4, borderRadius: 4 }} />
+                  )}
+                </div>
+              )}
+              {row.status === 'FAILED' && row.processingError && (
+                <Tooltip title={row.processingError}>
+                  <span className="text-xs text-red-500 truncate max-w-[160px]">{row.processingError}</span>
+                </Tooltip>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: 'durationSeconds',
         label: 'Duration',
-        render: (row) => (row.durationSeconds != null ? `${row.durationSeconds}s` : '—'),
+        render: (row) => formatDuration(row.durationSeconds),
+        exportValue: (row) => formatDuration(row.durationSeconds),
       },
       {
         key: 'framesExtracted',
@@ -113,7 +140,17 @@ function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
         render: (row) => (row.fileSizeMb != null ? `${row.fileSizeMb.toFixed(1)} MB` : '—'),
       },
       { key: 'recordedAt', label: 'Recorded', sortable: true, render: (row) => formatDate(row.recordedAt) },
-      { key: 'createdAt', label: 'Uploaded', render: (row) => formatDateTime(row.createdAt) },
+    ],
+    exportColumns: [
+      { key: 'title', label: 'Title' },
+      { key: 'sourceType', label: 'Source', exportValue: (row) => row.sourceType || (row.cvJobId ? 'UPLOAD' : 'MANUAL') },
+      { key: 'cameraLocation', label: 'Camera Location', exportValue: (row) => row.cameraLocation || 'Main Store' },
+      { key: 'status', label: 'Status' },
+      { key: 'durationSeconds', label: 'Duration', exportValue: (row) => formatDuration(row.durationSeconds) },
+      { key: 'framesExtracted', label: 'Frames', exportValue: (row) => row.framesExtracted ?? '' },
+      { key: 'fileSizeMb', label: 'Size (MB)', exportValue: (row) => (row.fileSizeMb != null ? row.fileSizeMb.toFixed(1) : '') },
+      { key: 'recordedAt', label: 'Recorded', exportValue: (row) => formatDate(row.recordedAt) },
+      { key: 'createdAt', label: 'Uploaded', exportValue: (row) => formatDateTime(row.createdAt) },
     ],
     formFields: [
       { name: 'title', label: 'Title', type: 'text', required: true, fullWidth: true },

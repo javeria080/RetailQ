@@ -64,6 +64,12 @@ function buildMuiTheme(mode = 'light') {
               backgroundImage: 'linear-gradient(135deg, #5b21b6 0%, #7c3aed 100%)',
               boxShadow: '0 10px 24px -6px rgba(124, 58, 237, 0.55)',
             },
+            '&.Mui-disabled': {
+              backgroundImage: 'none',
+              backgroundColor: isDark ? 'rgba(139, 92, 246, 0.24)' : '#e9d5ff',
+              color: isDark ? '#e2e8f0' : '#4c1d95',
+              boxShadow: 'none',
+            },
           },
         },
       },

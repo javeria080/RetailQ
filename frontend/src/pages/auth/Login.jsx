@@ -13,6 +13,8 @@ import BarChartOutlinedIcon from '@mui/icons-material/BarChartOutlined';
 import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined';
 import useAuth from '../../hooks/useAuth';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const DEMO_ACCOUNTS = [
   { label: 'Admin', email: 'admin@retailq.com', password: 'Admin@12345', icon: AdminPanelSettingsOutlinedIcon, tint: 'text-sky-500' },
   { label: 'Manager', email: 'manager@retailq.com', password: 'Manager@12345', icon: BarChartOutlinedIcon, tint: 'text-primary-600' },
@@ -65,11 +67,17 @@ function Login() {
     if (submittingRef.current) return;
 
     const trimmedEmail = form.email.trim();
-    if (!trimmedEmail || !form.password) {
-      setErrors({
-        email: !trimmedEmail ? 'Email is required' : '',
-        password: !form.password ? 'Password is required' : '',
-      });
+    const validationErrors = {};
+    if (!trimmedEmail) {
+      validationErrors.email = 'Email is required';
+    } else if (!EMAIL_REGEX.test(trimmedEmail)) {
+      validationErrors.email = 'Please enter a valid email address';
+    }
+    if (!form.password) {
+      validationErrors.password = 'Password is required';
+    }
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
       return;
     }
 
@@ -80,6 +88,7 @@ function Login() {
     if (submittingRef.current) return;
     const credentials = { email: account.email, password: account.password };
     setForm(credentials);
+    setErrors({});
     submitCredentials(credentials);
   };
 
@@ -141,8 +150,27 @@ function Login() {
           </Link>
         </div>
 
-        <Button type="submit" fullWidth variant="contained" size="large" disabled={loading} sx={{ mt: 3, py: 1.4 }}>
-          {loading ? <CircularProgress size={22} color="inherit" /> : 'Sign In →'}
+        <Button
+          type="submit"
+          fullWidth
+          variant="contained"
+          size="large"
+          disabled={loading}
+          sx={{
+            mt: 3,
+            py: 1.4,
+            ...(loading
+              ? {
+                  '&.Mui-disabled': {
+                    backgroundImage: 'linear-gradient(135deg, #6d28d9 0%, #8b5cf6 100%)',
+                    color: '#ffffff',
+                    opacity: 0.9,
+                  },
+                }
+              : {}),
+          }}
+        >
+          {loading ? <CircularProgress size={22} sx={{ color: '#ffffff' }} /> : 'Sign In →'}
         </Button>
       </form>
 

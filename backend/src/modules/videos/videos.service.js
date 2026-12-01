@@ -218,7 +218,76 @@ async function notifyVideoTerminalState(before, after) {
   });
 }
 
-/** Fetches the full cv-service result (frame extraction + analytics) for a PROCESSED video. */
+/** Reconstructs CV job analytics payload from synced MySQL tables if cv-service job JSON was purged/restarted. */
+async function buildDatabaseFallbackResult(existing) {
+  const [visitors, zones, queues, tracks] = await Promise.all([
+    prisma.visitorAnalytics.findMany({ where: { videoId: existing.id }, orderBy: { date: 'desc' } }),
+    prisma.heatmapAnalytics.findMany({ where: { videoId: existing.id }, orderBy: { intensityScore: 'desc' } }),
+    prisma.queueAnalytics.findMany({ where: { videoId: existing.id }, orderBy: { date: 'desc' } }),
+    prisma.trackingAnalytics.findMany({ where: { videoId: existing.id }, orderBy: { enteredAt: 'asc' }, take: 200 }),
+  ]);
+
+  const v = visitors[0] || null;
+  const q = queues[0] || null;
+  const hasAny = Boolean(v || zones.length || q || tracks.length || existing.heatmapGrid);
+  if (!hasAny) {
+    throw ApiError.notFound(`Processing job '${existing.cvJobId}' was not found and no synced analytics exist yet`);
+  }
+
+  return {
+    jobId: existing.cvJobId,
+    status: existing.status,
+    stage: existing.processingStage || 'completed',
+    metadata: {
+      durationSeconds: existing.durationSeconds,
+      fps: existing.fps,
+      width: existing.frameWidth,
+      height: existing.frameHeight,
+      frameCount: existing.frameCount,
+    },
+    frames: {
+      framesExtracted: existing.framesExtracted ?? existing.frameCount ?? null,
+    },
+    analytics: {
+      available: true,
+      source: 'database',
+      totalVisitors: v?.totalVisitors ?? tracks.length,
+      newVisitors: v?.newVisitors ?? v?.totalVisitors ?? tracks.length,
+      returningVisitors: v?.returningVisitors ?? 0,
+      avgDwellTimeSeconds: v?.avgDwellTimeSeconds ?? 0,
+      trafficLevel: existing.trafficLevel || null,
+      peakTrafficWindow: existing.peakTrafficWindow || null,
+      mostActiveZone: existing.mostActiveZone || zones[0]?.zoneName || null,
+      heatmapGrid: existing.heatmapGrid || null,
+      inCount: existing.inCount ?? null,
+      outCount: existing.outCount ?? null,
+      lineConfig: existing.lineConfig || null,
+      zones: zones.map((z) => ({
+        zoneName: z.zoneName,
+        intensityScore: Number(z.intensityScore),
+        avgDwellSeconds: z.avgDwellSeconds != null ? Number(z.avgDwellSeconds) : null,
+      })),
+      queue: q
+        ? {
+            zoneName: q.queueName,
+            avgWaitTimeSeconds: q.avgWaitTimeSeconds,
+            maxQueueLength: q.maxQueueLength,
+          }
+        : null,
+      tracks: tracks.map((t) => ({
+        trackId: t.trackId,
+        objectType: t.objectType,
+        path: t.path,
+        dwellSeconds: t.dwellSeconds != null ? Number(t.dwellSeconds) : null,
+        zonesVisited: t.zonesVisited,
+        enteredAt: t.enteredAt,
+        exitedAt: t.exitedAt,
+      })),
+    },
+  };
+}
+
+/** Fetches the full cv-service result (frame extraction + analytics) for a PROCESSED video, falling back to MySQL tables if the cv-service cache was cleared. */
 async function getProcessingResult(id) {
   const existing = await repository.findById(id);
   if (!existing) throw ApiError.notFound('Video not found');
@@ -226,8 +295,16 @@ async function getProcessingResult(id) {
     throw ApiError.badRequest('This video was registered manually and has no cv-service processing result');
   }
 
-  const job = await cvClient.getJobResult(existing.cvJobId);
-  return { video: existing, job };
+  try {
+    const job = await cvClient.getJobResult(existing.cvJobId);
+    return { video: existing, job };
+  } catch (err) {
+    if (err.statusCode === 404 || err.statusCode === 502) {
+      const fallbackJob = await buildDatabaseFallbackResult(existing);
+      return { video: existing, job: fallbackJob, fromDatabaseCache: true };
+    }
+    throw err;
+  }
 }
 
 /**
@@ -372,9 +449,16 @@ async function getPreviewFrame(id) {
   const existing = await repository.findById(id);
   if (!existing) throw ApiError.notFound('Video not found');
   if (!existing.cvJobId) {
-    throw ApiError.badRequest('Manually registered videos do not have an annotated preview frame');
+    return null;
   }
-  return cvClient.getPreviewFrame(existing.cvJobId);
+  try {
+    return await cvClient.getPreviewFrame(existing.cvJobId);
+  } catch (err) {
+    if (err.statusCode === 404 || err.statusCode === 400 || err.statusCode === 502) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 let videoSyncTimer = null;

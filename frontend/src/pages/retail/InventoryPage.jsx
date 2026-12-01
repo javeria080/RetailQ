@@ -26,6 +26,7 @@ const MOVEMENT_CHIP_COLOR = {
 function InventoryPage() {
   const { hasPermission } = useAuth();
   const canImport = hasPermission('imports:create');
+  const canReadInsights = hasPermission('business-insights:read');
   const [importOpen, setImportOpen] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [movementsOpen, setMovementsOpen] = useState(false);
@@ -34,11 +35,15 @@ function InventoryPage() {
   const [overstockAlerts, setOverstockAlerts] = useState([]);
 
   useEffect(() => {
+    if (!canReadInsights) {
+      setOverstockAlerts([]);
+      return;
+    }
     businessInsightsApi
       .list({ type: 'INVENTORY_OVERSTOCK', limit: 6, sortBy: 'metricValue', sortOrder: 'desc' })
       .then((res) => setOverstockAlerts(res.data?.data || []))
       .catch(() => setOverstockAlerts([]));
-  }, [refreshTrigger]);
+  }, [refreshTrigger, canReadInsights]);
 
   const openMovements = async () => {
     setMovementsOpen(true);

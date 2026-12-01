@@ -25,6 +25,7 @@ const config = {
   entityLabel: 'User',
   api: usersApi,
   defaultSortBy: 'createdAt',
+  canDeleteRow: (row, currentUser) => row.id !== currentUser?.id,
   emptyValues: {
     fullName: '',
     email: '',

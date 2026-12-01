@@ -25,7 +25,13 @@ export function ChatAssistantProvider({ children }) {
         { id: `${m.id}-q`, role: 'user', text: m.question, createdAt: m.createdAt },
         { id: `${m.id}-a`, role: 'assistant', text: m.answer, intent: m.intent, createdAt: m.createdAt },
       ]);
-      setMessages(past);
+      // Preserve any optimistic/in-flight messages queued before history resolved (e.g. quick chip clicks).
+      setMessages((current) => {
+        if (!current.length) return past;
+        const pastIds = new Set(past.map((p) => p.id));
+        const liveMsgs = current.filter((m) => !pastIds.has(m.id));
+        return [...past, ...liveMsgs];
+      });
     } catch (err) {
       // Silent — chat still works without history (e.g. first-ever use).
     } finally {

@@ -32,7 +32,7 @@ import ExportMenuButton from '../../components/common/ExportMenuButton.jsx';
 import useAuth from '../../hooks/useAuth';
 import { salesApi, customersApi, productsApi } from '../../api/retail.api';
 import { fetchAllPages } from '../../utils/fetchAllPages';
-import { PAYMENT_METHOD_OPTIONS, StatusChipColor, formatCurrency, formatDateTime } from '../../utils/retailConstants';
+import { PAYMENT_METHOD_OPTIONS, StatusChipColor, formatCurrency, formatDateTime, formatPaymentMethod } from '../../utils/retailConstants';
 
 function emptyLineItem() {
   return { productId: '', product: null, quantity: 1, unitPrice: '', discount: 0 };
@@ -232,7 +232,12 @@ function SalesPage() {
       label: 'Status',
       render: (row) => <Chip size="small" label={row.status} color={StatusChipColor(row.status)} />,
     },
-    { key: 'paymentMethod', label: 'Payment' },
+    {
+      key: 'paymentMethod',
+      label: 'Payment',
+      render: (row) => formatPaymentMethod(row.paymentMethod),
+      exportValue: (row) => formatPaymentMethod(row.paymentMethod),
+    },
     { key: 'grandTotal', label: 'Total', sortable: true, render: (row) => formatCurrency(row.grandTotal) },
     { key: 'createdAt', label: 'Date', sortable: true, render: (row) => formatDateTime(row.createdAt) },
   ];

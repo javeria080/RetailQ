@@ -153,7 +153,7 @@ function AuditLogsPage() {
           fileName="audit-logs"
           sheetName="Audit Logs"
           size="small"
-          disabled={!rows.length && meta.total === 0}
+          disabled={!loading && !rows.length && meta.total === 0}
         />
       </div>
 

@@ -7,7 +7,18 @@ import { Button, Chip } from '@mui/material';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import ResourcePage from '../../components/common/ResourcePage.jsx';
 import { businessInsightsApi } from '../../api/retail.api';
-import { BUSINESS_INSIGHT_TYPE_OPTIONS, formatDate } from '../../utils/retailConstants';
+import { BUSINESS_INSIGHT_TYPE_OPTIONS, formatCurrency, formatDate } from '../../utils/retailConstants';
+
+function formatInsightMetric(row) {
+  if (row.metricValue === null || row.metricValue === undefined || row.metricValue === '') return '—';
+  const num = Number(row.metricValue);
+  if (Number.isNaN(num)) return String(row.metricValue);
+  if (row.type === 'PRODUCT_PERFORMANCE') return formatCurrency(num);
+  if (row.type === 'INVENTORY_OVERSTOCK' || row.type === 'INVENTORY_ALERT') {
+    return `${Math.round(num)} units`;
+  }
+  return `${num.toFixed(1)}%`;
+}
 
 const config = {
   title: 'Business Insights',
@@ -37,7 +48,12 @@ const config = {
       label: 'Type',
       render: (row) => <Chip size="small" label={row.type.replace(/_/g, ' ')} />,
     },
-    { key: 'metricValue', label: 'Metric', render: (row) => row.metricValue ?? '—' },
+    {
+      key: 'metricValue',
+      label: 'Metric',
+      render: (row) => formatInsightMetric(row),
+      exportValue: (row) => formatInsightMetric(row),
+    },
     { key: 'periodStart', label: 'Period Start', render: (row) => formatDate(row.periodStart) },
     { key: 'periodEnd', label: 'Period End', render: (row) => formatDate(row.periodEnd) },
   ],

@@ -71,4 +71,26 @@ async function notifyRoles(roles, payload) {
   }
 }
 
+const CASHIER_RESTRICTED_WHERE = {
+  AND: [
+    { NOT: { title: { contains: 'report' } } },
+    { NOT: { message: { contains: 'report' } } },
+    { NOT: { title: { contains: 'Supplier' } } },
+  ],
+};
+
+const originalList = notificationService.list.bind(notificationService);
+notificationService.list = async function listWithRoleFilter(query = {}, extraWhere = {}) {
+  let mergedExtra = extraWhere;
+  if (query.userId && prisma.user?.findUnique) {
+    const owner = await prisma.user.findUnique({ where: { id: query.userId }, select: { role: true } });
+    if (owner?.role === 'CASHIER') {
+      mergedExtra = Object.keys(extraWhere || {}).length
+        ? { AND: [extraWhere, CASHIER_RESTRICTED_WHERE] }
+        : CASHIER_RESTRICTED_WHERE;
+    }
+  }
+  return originalList(query, mergedExtra);
+};
+
 module.exports = Object.assign(notificationService, { notifyUsers, notifyRoles });

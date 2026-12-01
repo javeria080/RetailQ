@@ -66,8 +66,27 @@ function ForecastsPage() {
     columns: [
       { key: 'type', label: 'Type', render: (row) => <Chip size="small" label={row.type.replace(/_/g, ' ')} /> },
       { key: 'product', label: 'Product', render: (row) => row.product?.name || 'All Products' },
-      { key: 'predictedValue', label: 'Predicted Value', sortable: true },
-      { key: 'confidenceScore', label: 'Confidence %', sortable: true },
+      {
+        key: 'predictedValue',
+        label: 'Predicted Value',
+        sortable: true,
+        render: (row) => {
+          if (row.predictedValue === null || row.predictedValue === undefined) return '—';
+          if (row.type === 'SALES_FORECAST' || row.type === 'REVENUE_FORECAST') {
+            return formatCurrency(row.predictedValue);
+          }
+          return `${Number(row.predictedValue).toLocaleString('en-PK', { maximumFractionDigits: 1 })} units`;
+        },
+      },
+      {
+        key: 'confidenceScore',
+        label: 'Confidence',
+        sortable: true,
+        render: (row) =>
+          row.confidenceScore != null ? `${Number(row.confidenceScore).toFixed(0)}%` : '—',
+        exportValue: (row) =>
+          row.confidenceScore != null ? `${Number(row.confidenceScore).toFixed(0)}%` : '',
+      },
       { key: 'periodStart', label: 'From', render: (row) => formatDate(row.periodStart) },
       { key: 'periodEnd', label: 'To', render: (row) => formatDate(row.periodEnd) },
     ],

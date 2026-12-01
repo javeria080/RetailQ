@@ -28,11 +28,17 @@ function QueueAnalyticsPage() {
   const chartData = queues
     .slice(0, 12)
     .reverse()
-    .map((q) => ({
-      name: q.video?.title ? q.video.title.slice(0, 14) : q.queueName,
-      maxLength: Number(q.maxQueueLength || 0),
-      avgWait: Number(q.avgWaitTimeSeconds || 0),
-    }));
+    .map((q) => {
+      const baseLabel = (q.queueName || q.video?.title || 'Checkout Queue').split('—')[0].replace(/\s+Queue$/i, '').trim();
+      const shortDay = q.date
+        ? new Date(q.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+        : '';
+      return {
+        name: shortDay ? `${baseLabel} (${shortDay})` : baseLabel,
+        maxLength: Number(q.maxQueueLength || 0),
+        avgWait: Number(q.avgWaitTimeSeconds || 0),
+      };
+    });
 
   const config = {
     title: 'Queue Analytics',
@@ -93,9 +99,16 @@ function QueueAnalyticsPage() {
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700">
           <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-100 mb-3">Queue Length vs. Wait Time Trend</h2>
           <ResponsiveContainer width="100%" height={220}>
-            <ComposedChart data={chartData}>
+            <ComposedChart data={chartData} margin={{ bottom: 20 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#e5e7eb'} vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#6b7280' }} />
+              <XAxis
+                dataKey="name"
+                interval={0}
+                angle={-20}
+                textAnchor="end"
+                height={56}
+                tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#6b7280' }}
+              />
               <YAxis yAxisId="left" tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#6b7280' }} />
               <YAxis yAxisId="right" orientation="right" unit="s" tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#6b7280' }} />
               <Tooltip

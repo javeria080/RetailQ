@@ -8,7 +8,7 @@ import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined';
 import ResourcePage from '../../components/common/ResourcePage.jsx';
 import { trackingAnalyticsApi, videosApi } from '../../api/retail.api';
 import useSelectOptions from '../../hooks/useSelectOptions';
-import { TRACKING_OBJECT_TYPE_OPTIONS, formatDateTime } from '../../utils/retailConstants';
+import { TRACKING_OBJECT_TYPE_OPTIONS, formatDateTimeWithSeconds } from '../../utils/retailConstants';
 
 const PATH_COLORS = ['#7c3aed', '#10b981', '#f59e0b', '#06b6d4', '#ec4899', '#6366f1'];
 
@@ -107,8 +107,8 @@ function TrackingAnalyticsPage() {
         label: 'Dwell (s)',
         render: (row) => resolveDwellLabel(row),
       },
-      { key: 'enteredAt', label: 'Entered', sortable: true, render: (row) => formatDateTime(row.enteredAt) },
-      { key: 'exitedAt', label: 'Exited', render: (row) => formatDateTime(row.exitedAt) },
+      { key: 'enteredAt', label: 'Entered', sortable: true, render: (row) => formatDateTimeWithSeconds(row.enteredAt) },
+      { key: 'exitedAt', label: 'Exited', render: (row) => formatDateTimeWithSeconds(row.exitedAt) },
     ],
     formFields: [
       { name: 'videoId', label: 'Video Source', type: 'select', options: videoOptions, fullWidth: true },

@@ -50,8 +50,8 @@ def get_today_sales(**_kwargs) -> dict:
         "avg_order_value": float(row["avg_order_value"]),
         "summary": (
             f"Today, RETAILQ recorded {int(row['sales_count'])} completed sale(s) "
-            f"totaling Rs. {float(row['total_revenue']):,.2f} "
-            f"(average order value Rs. {float(row['avg_order_value']):,.2f})."
+            f"totaling PKR {float(row['total_revenue']):,.2f} "
+            f"(average order value PKR {float(row['avg_order_value']):,.2f})."
         ),
     }
 
@@ -72,7 +72,7 @@ def get_weekly_revenue(**_kwargs) -> dict:
             "days": [],
             "total_revenue": 0.0,
             "total_sales": 0,
-            "summary": "Over the last 7 days, RETAILQ recorded 0 completed sales (Rs. 0.00).",
+            "summary": "Over the last 7 days, RETAILQ recorded 0 completed sales (PKR 0.00).",
         }
 
     df = df.copy()
@@ -90,7 +90,7 @@ def get_weekly_revenue(**_kwargs) -> dict:
         "total_revenue": total_revenue,
         "total_sales": total_sales,
         "summary": (
-            f"Over the last 7 days, RETAILQ generated Rs. {total_revenue:,.2f} in revenue "
+            f"Over the last 7 days, RETAILQ generated PKR {total_revenue:,.2f} in revenue "
             f"across {total_sales} completed sale(s)."
         ),
     }
@@ -147,7 +147,7 @@ def get_top_customers(limit: int = 5, **_kwargs) -> dict:
     if not records:
         summary = "No completed sales are linked to a customer yet, so there's no top-customer ranking to show."
     else:
-        names = ", ".join(f"{r['customer_name']} (Rs. {r['total_spent']:,.0f})" for r in records)
+        names = ", ".join(f"{r['customer_name']} (PKR {r['total_spent']:,.0f})" for r in records)
         summary = f"Top customers by spend: {names}."
     return {"customers": records, "summary": summary}
 
@@ -206,7 +206,7 @@ def get_inventory_status(**_kwargs) -> dict:
         "inventory_value": value,
         "summary": (
             f"RETAILQ is tracking inventory for {tracked} active product(s): {low} are low on stock and "
-            f"{out} are out of stock. Total inventory value (at cost) is Rs. {value:,.2f}."
+            f"{out} are out of stock. Total inventory value (at cost) is PKR {value:,.2f}."
         ),
     }
 
@@ -269,8 +269,8 @@ def get_forecast(product_name: str | None = None, limit: int = 30, **_kwargs) ->
     peak = max(records, key=lambda r: r["predicted_value"])
     summary = (
         f"Sales Forecast ({len(records)} days, {records[0]['period_start']} to {records[-1]['period_start']}): "
-        f"Total projected revenue Rs. {total_rev:,.2f} (daily avg Rs. {avg_daily:,.2f}, "
-        f"peak {peak['period_start']} at Rs. {peak['predicted_value']:,.2f}, avg confidence {avg_conf:.0f}%)."
+        f"Total projected revenue PKR {total_rev:,.2f} (daily avg PKR {avg_daily:,.2f}, "
+        f"peak {peak['period_start']} at PKR {peak['predicted_value']:,.2f}, avg confidence {avg_conf:.0f}%)."
     )
     return {
         "forecasts": records,
@@ -330,7 +330,7 @@ def get_sales_anomalies(limit: int = 5, **_kwargs) -> dict:
         top = records[0]
         summary = (
             f"Found {len(records)} flagged sales anomaly(ies) ({unreviewed} pending review). "
-            f"Highest score: {top['invoice_number']} (Rs. {top['grand_total']:,.2f}, "
+            f"Highest score: {top['invoice_number']} (PKR {top['grand_total']:,.2f}, "
             f"{top['severity']}, score {top['anomaly_score']:.0f}/100)."
         )
     return {"anomalies": records, "summary": summary}

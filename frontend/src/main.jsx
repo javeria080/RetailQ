@@ -23,7 +23,7 @@ function Root() {
       <BrowserRouter>
         <AuthProvider>
           <App />
-          <Toaster position="top-right" />
+          <Toaster position="top-right" containerStyle={{ top: 64, right: 16 }} />
         </AuthProvider>
       </BrowserRouter>
     </ThemeProvider>

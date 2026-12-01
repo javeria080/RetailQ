@@ -44,6 +44,10 @@ const syncAnalytics = asyncHandler(async (req, res) => {
 
 const getPreviewFrame = asyncHandler(async (req, res) => {
   const imageBuffer = await service.getPreviewFrame(req.params.id);
+  if (!imageBuffer) {
+    res.setHeader('X-Preview-Available', 'false');
+    return res.status(HTTP_STATUS.NO_CONTENT).end();
+  }
   res.setHeader('Content-Type', 'image/jpeg');
   res.setHeader('Cache-Control', 'private, max-age=300');
   return res.status(HTTP_STATUS.OK).send(imageBuffer);

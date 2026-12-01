@@ -44,7 +44,13 @@ import { useThemeMode } from '../../context/ThemeModeContext.jsx';
 import RemoteAutocomplete from '../../components/common/RemoteAutocomplete.jsx';
 import { aiInsightsApi, customerSegmentsApi, productRecommendationsApi, salesAnomaliesApi, mlModelsApi } from '../../api/ai.api';
 import { productsApi } from '../../api/retail.api';
-import { formatCurrency, formatDateTime, segmentChipColor, anomalySeverityChipColor } from '../../utils/retailConstants';
+import {
+  formatCurrency,
+  formatDateTime,
+  formatModelName,
+  segmentChipColor,
+  anomalySeverityChipColor,
+} from '../../utils/retailConstants';
 
 import ChartCard from '../../components/dashboard/ChartCard.jsx';
 import KpiCard from '../../components/dashboard/KpiCard.jsx';
@@ -681,23 +687,34 @@ function SalesAnomaliesTab({ canReview }) {
   );
 }
 
+function humanizeMetricKey(key) {
+  return String(key)
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function formatMetricsBadges(metrics) {
   if (!metrics || typeof metrics !== 'object') return '—';
   const items = [];
-  if (metrics.method) items.push(`Method: ${metrics.method}`);
+  if (metrics.method) items.push(`Method: ${String(metrics.method).replace(/_/g, ' ')}`);
   if (metrics.wape != null) items.push(`WAPE: ${Number(metrics.wape).toFixed(1)}%`);
   if (metrics.mae != null) items.push(`MAE: ${Number(metrics.mae).toFixed(1)}`);
   if (metrics.rmse != null) items.push(`RMSE: ${Number(metrics.rmse).toFixed(1)}`);
   if (metrics.silhouette != null) items.push(`Silhouette: ${Number(metrics.silhouette).toFixed(2)}`);
+  if (metrics.silhouetteScore != null) items.push(`Silhouette Score: ${Number(metrics.silhouetteScore).toFixed(2)}`);
   if (metrics.foldsEvaluated != null) items.push(`Folds: ${metrics.foldsEvaluated}`);
   if (metrics.anomaliesFlagged != null) items.push(`Flagged: ${metrics.anomaliesFlagged}`);
+  if (metrics.excludedAnomalousSales != null) items.push(`Excluded Anomalies: ${metrics.excludedAnomalousSales}`);
   if (metrics.rulesStored != null) items.push(`Pairs: ${metrics.rulesStored}`);
   if (metrics.insightsStored != null) items.push(`Insights: ${metrics.insightsStored}`);
+  if (metrics.insightsGenerated != null) items.push(`Insights Generated: ${metrics.insightsGenerated}`);
+  if (metrics.customersSegmented != null) items.push(`Customers Segmented: ${metrics.customersSegmented}`);
   if (!items.length) {
     Object.entries(metrics)
       .slice(0, 4)
       .forEach(([k, v]) => {
-        if (typeof v !== 'object') items.push(`${k}: ${v}`);
+        if (v !== null && typeof v !== 'object') items.push(`${humanizeMetricKey(k)}: ${v}`);
       });
   }
   return (
@@ -722,7 +739,12 @@ function ModelRegistryTab() {
   }, []);
 
   const columns = [
-    { key: 'name', label: 'Model', render: (row) => <span className="font-medium">{row.name}</span> },
+    {
+      key: 'name',
+      label: 'Model',
+      render: (row) => <span className="font-medium">{formatModelName(row.name)}</span>,
+      exportValue: (row) => formatModelName(row.name),
+    },
     { key: 'version', label: 'Version' },
     {
       key: 'status',

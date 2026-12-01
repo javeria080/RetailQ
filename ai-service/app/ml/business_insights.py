@@ -164,11 +164,12 @@ def _peak_hours_insight(current: pd.DataFrame, cur_start, period_end, stale: str
     top_share = (float(top_hours["sum"].sum()) / total_rev) * 100.0
     hour_labels = ", ".join(f"{int(h):02d}:00-{int(h):02d}:59" for h in top_hours.index)
 
+    tz_label = "store hours" if settings.STORE_TIMEZONE.upper() == "UTC" else f"store-local ({settings.STORE_TIMEZONE})"
     return [_insight(
         title="Peak hours & staffing recommendation",
         insight_type="SALES_TREND",
         description=(
-            f"{stale}Peak store-local demand ({settings.STORE_TIMEZONE}) occurs around {hour_labels}, "
+            f"{stale}Peak demand ({tz_label}) occurs around {hour_labels}, "
             f"accounting for {top_share:.1f}% of revenue across the window. "
             f"Ensure maximum cashier coverage and shelf replenishment ahead of {peak_hour:02d}:00."
         ),
@@ -194,7 +195,7 @@ def _sales_trend_insight(current, cur_start, end_day, period_end, stale, note) -
         insight_type="SALES_TREND",
         description=(
             f"{stale}Daily revenue has been trending {direction} over the last {WINDOW_DAYS} days, "
-            f"changing by roughly {pct_per_day:.2f}% per day on average (daily average: {avg:,.2f})."
+            f"changing by roughly {pct_per_day:.2f}% per day on average (daily average: PKR {avg:,.2f})."
             + note
         ),
         metric_value=round(float(pct_per_day), 2),
@@ -211,14 +212,14 @@ def _revenue_analysis_insight(current, previous, cur_start, period_end, stale, n
     if previous_total > 0:
         change_pct = (current_total - previous_total) / previous_total * 100
         text = (
-            f"Revenue over the last {WINDOW_DAYS} days was {current_total:,.2f}, "
+            f"Revenue over the last {WINDOW_DAYS} days was PKR {current_total:,.2f}, "
             f"{'up' if change_pct >= 0 else 'down'} {abs(change_pct):.1f}% compared to the "
-            f"prior {WINDOW_DAYS}-day period ({previous_total:,.2f})."
+            f"prior {WINDOW_DAYS}-day period (PKR {previous_total:,.2f})."
         )
         metric = round(change_pct, 2)
     else:
         text = (
-            f"Revenue over the last {WINDOW_DAYS} days was {current_total:,.2f}. "
+            f"Revenue over the last {WINDOW_DAYS} days was PKR {current_total:,.2f}. "
             f"There were no sales in the prior {WINDOW_DAYS}-day period, so no comparison is available."
         )
         metric = None
@@ -246,9 +247,9 @@ def _customer_behavior_insight(current, previous, cur_start, period_end, stale) 
     if len(previous) and float(previous["grand_total"].mean()) > 0:
         aov_previous = float(previous["grand_total"].mean())
         aov_change = (aov_current - aov_previous) / aov_previous * 100
-        aov_text = f"Average order value is {aov_current:,.2f} ({'up' if aov_change >= 0 else 'down'} {abs(aov_change):.1f}% vs. the prior period). "
+        aov_text = f"Average order value is PKR {aov_current:,.2f} ({'up' if aov_change >= 0 else 'down'} {abs(aov_change):.1f}% vs. the prior period). "
     else:
-        aov_text = f"Average order value is {aov_current:,.2f} (no prior period to compare). "
+        aov_text = f"Average order value is PKR {aov_current:,.2f} (no prior period to compare). "
 
     return [_insight(
         title="Customer purchasing behavior",
@@ -285,7 +286,7 @@ def _product_performance_insight(items, cur_start, end_day, prev_start, prev_end
     return [_insight(
         title=f"Top performing product: {name}",
         insight_type="PRODUCT_PERFORMANCE",
-        description=f"{stale}{name} generated {row['current']:,.2f} in revenue over the last {WINDOW_DAYS} days, {trend_text}",
+        description=f"{stale}{name} generated PKR {row['current']:,.2f} in revenue over the last {WINDOW_DAYS} days, {trend_text}",
         metric_value=round(float(row["current"]), 2),
         period_start=cur_start, period_end=period_end,
     )]

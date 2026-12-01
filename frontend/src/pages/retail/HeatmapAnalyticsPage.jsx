@@ -25,6 +25,7 @@ function HeatmapAnalyticsPage() {
   const [previewFrameUrl, setPreviewFrameUrl] = useState(null);
   const [floorplanUrl, setFloorplanUrl] = useState(null);
   const thermalCanvasRef = useRef(null);
+  const floorplanInputRef = useRef(null);
 
   useEffect(() => {
     heatmapAnalyticsApi.list({ limit: 50, sortBy: 'intensityScore', sortOrder: 'desc' }).then((r) => setZones(r.data?.data || [])).catch(() => {});
@@ -200,19 +201,20 @@ function HeatmapAnalyticsPage() {
                   12×8 Grid
                 </ToggleButton>
               </ToggleButtonGroup>
-              <Button size="small" variant="outlined" component="label">
+              <input
+                ref={floorplanInputRef}
+                type="file"
+                hidden
+                accept="image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  if (floorplanUrl) URL.revokeObjectURL(floorplanUrl);
+                  setFloorplanUrl(URL.createObjectURL(f));
+                }}
+              />
+              <Button size="small" variant="outlined" onClick={() => floorplanInputRef.current?.click()}>
                 {floorplanUrl ? 'Change Floorplan' : 'Upload Floorplan'}
-                <input
-                  type="file"
-                  hidden
-                  accept="image/*"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    if (floorplanUrl) URL.revokeObjectURL(floorplanUrl);
-                    setFloorplanUrl(URL.createObjectURL(f));
-                  }}
-                />
               </Button>
               {videos.length > 0 && (
                 <TextField
@@ -335,18 +337,18 @@ function HeatmapAnalyticsPage() {
       </div>
 
       {zones.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {zones.slice(0, 6).map((z) => (
-            <div key={z.id} className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700">
-              <div className="flex justify-between text-sm font-semibold mb-1.5">
-                <span>{z.zoneName}</span>
-                <span>{Number(z.intensityScore).toFixed(1)}%</span>
+            <div key={z.id} className="min-w-0 p-4 rounded-xl bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 flex flex-col justify-between">
+              <div className="flex justify-between gap-2 text-sm font-semibold mb-1.5">
+                <span className="truncate">{z.zoneName}</span>
+                <span className="shrink-0">{Number(z.intensityScore).toFixed(1)}%</span>
               </div>
               <LinearProgress variant="determinate" value={Math.min(100, Number(z.intensityScore || 0))} />
-              <div className="flex justify-between text-xs text-gray-500 dark:text-slate-400 mt-1.5">
-                <span>{z.video?.title || 'CCTV Source'}</span>
+              <div className="flex justify-between gap-2 text-xs text-gray-500 dark:text-slate-400 mt-1.5">
+                <span className="truncate">{z.video?.title || 'CCTV Source'}</span>
                 {z.avgDwellSeconds != null && (
-                  <span className="font-medium">Avg dwell: {Number(z.avgDwellSeconds).toFixed(1)}s</span>
+                  <span className="font-medium shrink-0">Avg dwell: {Number(z.avgDwellSeconds).toFixed(1)}s</span>
                 )}
               </div>
             </div>

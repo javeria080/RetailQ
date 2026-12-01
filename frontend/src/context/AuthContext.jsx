@@ -15,6 +15,25 @@ import { refreshSession } from '../api/axiosClient';
 import { setAccessToken, clearAccessToken, purgeLegacyStoredToken } from '../api/tokenStore';
 
 export const AuthContext = createContext(null);
+const SESSION_HINT_KEY = 'retailq_has_session';
+const PUBLIC_AUTH_ROUTES = ['/login', '/forgot-password', '/reset-password'];
+
+function hasSessionHint() {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSessionHint(active) {
+  try {
+    if (active) localStorage.setItem(SESSION_HINT_KEY, '1');
+    else localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // Ignore storage quota / privacy mode restrictions
+  }
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -32,13 +51,26 @@ export function AuthProvider({ children }) {
 
   const loadProfile = useCallback(async () => {
     purgeLegacyStoredToken();
+    const onPublicAuthRoute =
+      typeof window !== 'undefined' &&
+      PUBLIC_AUTH_ROUTES.some((p) => window.location.pathname.startsWith(p));
+
+    if (onPublicAuthRoute && !hasSessionHint()) {
+      clearAccessToken();
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+
     try {
       // No in-memory token after a reload: ask the server to mint one from
       // the httpOnly refresh cookie. Rejects (401) when there is no session.
       const { user: sessionUser } = await refreshSession();
+      setSessionHint(true);
       setUser(sessionUser);
       await loadPermissions();
     } catch (err) {
+      setSessionHint(false);
       clearAccessToken();
       setUser(null);
     } finally {
@@ -53,6 +85,7 @@ export function AuthProvider({ children }) {
   const login = async (credentials) => {
     const { data } = await authApi.login(credentials);
     setAccessToken(data.data.accessToken);
+    setSessionHint(true);
     setUser(data.data.user);
     await loadPermissions();
     toast.dismiss('login-error');
@@ -70,6 +103,7 @@ export function AuthProvider({ children }) {
     try {
       await authApi.logout();
     } finally {
+      setSessionHint(false);
       clearAccessToken();
       setUser(null);
       setPermissions([]);

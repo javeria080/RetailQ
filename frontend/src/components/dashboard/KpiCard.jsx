@@ -35,16 +35,16 @@ function KpiCard({ icon: Icon, label, value, sub, accent = 'purple', loading, ti
 
   return (
     <div
-      className={`rounded-2xl border p-5 transition-colors ${
+      className={`min-w-0 h-full flex flex-col justify-between rounded-2xl border p-4 sm:p-5 transition-colors ${
         tinted
           ? palette.tint
           : 'bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-700'
       }`}
     >
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-sm text-gray-500 dark:text-slate-400">{label}</p>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <p className="text-sm text-gray-500 dark:text-slate-400 truncate">{label}</p>
         {Icon && (
-          <span className={`w-8 h-8 rounded-lg flex items-center justify-center ${palette.icon}`}>
+          <span className={`w-8 h-8 shrink-0 rounded-lg flex items-center justify-center ${palette.icon}`}>
             <Icon fontSize="small" />
           </span>
         )}
@@ -52,9 +52,9 @@ function KpiCard({ icon: Icon, label, value, sub, accent = 'purple', loading, ti
       {loading ? (
         <Skeleton variant="text" width="70%" height={36} />
       ) : (
-        <p className="text-2xl font-bold text-gray-900 dark:text-slate-100">{value}</p>
+        <p className="text-xl xl:text-2xl font-bold text-gray-900 dark:text-slate-100 truncate">{value}</p>
       )}
-      {sub && !loading && <p className="text-xs text-gray-400 dark:text-slate-500 mt-1">{sub}</p>}
+      {sub && !loading && <p className="text-xs text-gray-400 dark:text-slate-500 mt-1 truncate">{sub}</p>}
       {typeof progress === 'number' && !loading && (
         <LinearProgress
           variant="determinate"

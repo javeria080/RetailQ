@@ -30,9 +30,9 @@ function AuthLayout() {
   const { isDark, toggleMode } = useThemeMode();
 
   return (
-    <div className="min-h-screen flex bg-white dark:bg-slate-900">
+    <div className="min-h-screen flex flex-col lg:grid lg:grid-cols-[46%_54%] bg-white dark:bg-slate-900">
       {/* Hero panel */}
-      <div className="hidden lg:flex lg:w-[46%] relative overflow-hidden bg-hero-gradient text-white flex-col justify-between p-10 xl:p-12">
+      <div className="hidden lg:flex lg:min-h-screen relative overflow-hidden bg-hero-gradient text-white flex-col justify-between p-10 xl:p-12">
         {/* Decorative ambient glow, standing in for the store-footage backdrop */}
         <div className="pointer-events-none absolute inset-0 opacity-70">
           <div className="absolute -top-24 -right-16 w-96 h-96 rounded-full bg-primary-400/30 blur-3xl" />
@@ -90,7 +90,7 @@ function AuthLayout() {
       </div>
 
       {/* Form panel */}
-      <div className="relative flex-1 flex flex-col justify-center items-center px-6 sm:px-10 py-12 bg-white dark:bg-slate-900">
+      <div className="relative flex-1 min-w-0 min-h-screen flex flex-col justify-center items-center px-6 sm:px-10 py-12 bg-white dark:bg-slate-900">
         <div className="absolute top-4 right-4">
           <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
             <IconButton onClick={toggleMode} size="small" aria-label="Toggle theme">

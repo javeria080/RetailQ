@@ -26,6 +26,7 @@ import { IMPORT_TYPE_OPTIONS, StatusChipColor, formatDateTime } from '../../util
 
 function ImportCenterPage() {
   const [activeType, setActiveType] = useState('PRODUCTS');
+  const activeLabel = IMPORT_TYPE_OPTIONS.find((opt) => opt.value === activeType)?.label || 'Data';
 
   const [history, setHistory] = useState({ rows: [], total: 0, loading: true });
   const [historyParams, setHistoryParams] = useState({
@@ -106,7 +107,7 @@ function ImportCenterPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100 mb-1">Sales Import Center</h1>
+      <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100 mb-1">{activeLabel} Import Center</h1>
       <p className="text-gray-500 dark:text-slate-400 mb-6 max-w-3xl">
         Bulk-import Products, Customers, Inventory (restock), or Sales from CSV/Excel exports
         alongside the built-in POS. Preview and adjust column mapping, accept duplicates cleanly,
