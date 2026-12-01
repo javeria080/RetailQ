@@ -258,6 +258,7 @@ async function buildDatabaseFallbackResult(existing) {
       trafficLevel: existing.trafficLevel || null,
       peakTrafficWindow: existing.peakTrafficWindow || null,
       mostActiveZone: existing.mostActiveZone || zones[0]?.zoneName || null,
+      processedFrames: existing.framesExtracted ?? existing.frameCount ?? null,
       heatmapGrid: existing.heatmapGrid || null,
       inCount: existing.inCount ?? null,
       outCount: existing.outCount ?? null,
@@ -277,9 +278,17 @@ async function buildDatabaseFallbackResult(existing) {
       tracks: tracks.map((t) => ({
         trackId: t.trackId,
         objectType: t.objectType,
-        path: t.path,
+        path: Array.isArray(t.path) ? t.path : t.path?.points || [],
         dwellSeconds: t.dwellSeconds != null ? Number(t.dwellSeconds) : null,
-        zonesVisited: t.zonesVisited,
+        zonesVisited:
+          typeof t.zonesVisited === 'string'
+            ? t.zonesVisited
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : Array.isArray(t.zonesVisited)
+              ? t.zonesVisited
+              : [],
         enteredAt: t.enteredAt,
         exitedAt: t.exitedAt,
       })),

@@ -53,7 +53,9 @@ describe('VideosService CV 404 resilience', () => {
     prisma.queueAnalytics.findMany.mockResolvedValue([
       { queueName: 'Checkout Queue', avgWaitTimeSeconds: 30, maxQueueLength: 3 },
     ]);
-    prisma.trackingAnalytics.findMany.mockResolvedValue([]);
+    prisma.trackingAnalytics.findMany.mockResolvedValue([
+      { trackId: '1', objectType: 'PERSON', zonesVisited: 'Entrance, Checkout', dwellSeconds: 12, path: [{ x: 0.2, y: 0.5 }] },
+    ]);
 
     const res = await videosService.getProcessingResult('vid-1');
 
@@ -61,6 +63,7 @@ describe('VideosService CV 404 resilience', () => {
     expect(res.job.analytics.totalVisitors).toBe(9);
     expect(res.job.analytics.heatmapGrid).toEqual([[1, 2]]);
     expect(res.job.analytics.zones).toHaveLength(1);
+    expect(res.job.analytics.tracks[0].zonesVisited).toEqual(['Entrance', 'Checkout']);
   });
 
   it('returns null instead of throwing 404 when preview-frame is missing on cv-service', async () => {

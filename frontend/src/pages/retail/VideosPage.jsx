@@ -126,20 +126,20 @@ function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
       {
         key: 'durationSeconds',
         label: 'Duration',
-        render: (row) => formatDuration(row.durationSeconds),
+        render: (row) => <span className="whitespace-nowrap">{formatDuration(row.durationSeconds)}</span>,
         exportValue: (row) => formatDuration(row.durationSeconds),
       },
       {
         key: 'framesExtracted',
-        label: 'Frames',
-        render: (row) => (row.framesExtracted != null ? row.framesExtracted : row.frameCount != null ? '—' : 'n/a'),
+        label: 'Frames / Size',
+        render: (row) => (
+          <span className="whitespace-nowrap text-xs">
+            {row.framesExtracted != null ? `${row.framesExtracted}f` : '—'}
+            {row.fileSizeMb != null ? ` · ${row.fileSizeMb.toFixed(1)} MB` : ''}
+          </span>
+        ),
       },
-      {
-        key: 'fileSizeMb',
-        label: 'Size',
-        render: (row) => (row.fileSizeMb != null ? `${row.fileSizeMb.toFixed(1)} MB` : '—'),
-      },
-      { key: 'recordedAt', label: 'Recorded', sortable: true, render: (row) => formatDate(row.recordedAt) },
+      { key: 'recordedAt', label: 'Recorded', sortable: true, render: (row) => <span className="whitespace-nowrap">{formatDate(row.recordedAt)}</span> },
     ],
     exportColumns: [
       { key: 'title', label: 'Title' },
@@ -370,7 +370,10 @@ function VideosPage() {
 
             {analytics.peakTrafficWindow && (
               <p className="text-xs text-gray-500 dark:text-slate-400">
-                Peak traffic window: <strong>{analytics.peakTrafficWindow}</strong> · Frames analyzed: <strong>{analytics.processedFrames}</strong>
+                Peak traffic window: <strong>{analytics.peakTrafficWindow}</strong>
+                {analytics.processedFrames != null && (
+                  <> · Frames analyzed: <strong>{analytics.processedFrames}</strong></>
+                )}
               </p>
             )}
 
@@ -412,7 +415,9 @@ function VideosPage() {
                         <span>{z.zoneName}</span>
                         <span>{z.intensityScore}%</span>
                       </div>
-                      <p className="text-xs text-gray-500 dark:text-slate-400">{z.visitCount} detections</p>
+                      <p className="text-xs text-gray-500 dark:text-slate-400">
+                        {z.visitCount != null ? `${z.visitCount} detections` : z.avgDwellSeconds != null ? `Avg dwell: ${Number(z.avgDwellSeconds).toFixed(1)}s` : 'Zone recorded'}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -435,13 +440,21 @@ function VideosPage() {
               <div>
                 <p className="text-sm font-semibold mb-1">Anonymous Movement Paths ({analytics.tracks.length} tracks)</p>
                 <div className="max-h-40 overflow-y-auto text-xs border border-gray-200 dark:border-slate-700 rounded-lg divide-y divide-gray-100 dark:divide-slate-800">
-                  {analytics.tracks.slice(0, 20).map((t) => (
-                    <div key={t.trackId} className="px-3 py-1.5 flex justify-between gap-2">
-                      <span>Track #{t.trackId}</span>
-                      <span>{(t.zonesVisited || []).join(' -> ') || '—'}</span>
-                      <span>{t.dwellSeconds}s ({t.path?.length || 0} pts)</span>
-                    </div>
-                  ))}
+                  {analytics.tracks.slice(0, 20).map((t) => {
+                    const zonesText = Array.isArray(t.zonesVisited)
+                      ? t.zonesVisited.join(' -> ')
+                      : t.zonesVisited || '—';
+                    const ptsCount = Array.isArray(t.path) ? t.path.length : t.path?.points?.length || 0;
+                    return (
+                      <div key={t.trackId} className="px-3 py-1.5 flex justify-between gap-2">
+                        <span>Track #{t.trackId}</span>
+                        <span>{zonesText || '—'}</span>
+                        <span>
+                          {t.dwellSeconds != null ? `${t.dwellSeconds}s` : '—'} ({ptsCount} pts)
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
