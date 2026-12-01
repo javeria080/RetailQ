@@ -71,7 +71,7 @@ function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
         key: 'title',
         label: 'Title',
         sortable: true,
-        render: (row) => <span className="font-medium block max-w-[180px] truncate" title={row.title}>{row.title}</span>,
+        render: (row) => <span className="font-medium block max-w-[155px] truncate" title={row.title}>{row.title}</span>,
       },
       {
         key: 'sourceType',
@@ -89,7 +89,11 @@ function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
       {
         key: 'cameraLocation',
         label: 'Location',
-        render: (row) => row.cameraLocation || 'Main Store',
+        render: (row) => (
+          <span className="block max-w-[115px] truncate" title={row.cameraLocation || 'Main Store'}>
+            {row.cameraLocation || 'Main Store'}
+          </span>
+        ),
         exportValue: (row) => row.cameraLocation || 'Main Store',
       },
       {
@@ -125,19 +129,21 @@ function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
       },
       {
         key: 'durationSeconds',
-        label: 'Duration',
-        render: (row) => <span className="whitespace-nowrap">{formatDuration(row.durationSeconds)}</span>,
-        exportValue: (row) => formatDuration(row.durationSeconds),
-      },
-      {
-        key: 'framesExtracted',
-        label: 'Frames / Size',
+        label: 'Media Info',
         render: (row) => (
-          <span className="whitespace-nowrap text-xs">
-            {row.framesExtracted != null ? `${row.framesExtracted}f` : '—'}
-            {row.fileSizeMb != null ? ` · ${row.fileSizeMb.toFixed(1)} MB` : ''}
-          </span>
+          <div className="whitespace-nowrap text-xs">
+            <span className="font-medium text-gray-800 dark:text-slate-100">{formatDuration(row.durationSeconds)}</span>
+            {(row.framesExtracted != null || row.fileSizeMb != null) && (
+              <span className="text-gray-500 dark:text-slate-400">
+                {' · '}
+                {[row.framesExtracted != null ? `${row.framesExtracted}f` : null, row.fileSizeMb != null ? `${row.fileSizeMb.toFixed(1)} MB` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            )}
+          </div>
         ),
+        exportValue: (row) => formatDuration(row.durationSeconds),
       },
       { key: 'recordedAt', label: 'Recorded', sortable: true, render: (row) => <span className="whitespace-nowrap">{formatDate(row.recordedAt)}</span> },
     ],
