@@ -9,9 +9,11 @@
  * correcting after the fact, but there's no generic "Add" button
  * anymore - upload is how videos get in.
  */
-import { useEffect, useState } from 'react';
-import { Button, Chip, CircularProgress, LinearProgress, Tooltip } from '@mui/material';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Chip, CircularProgress, LinearProgress, Tooltip } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import LinkedCameraOutlinedIcon from '@mui/icons-material/LinkedCameraOutlined';
+import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
 import IconButton from '@mui/material/IconButton';
 import toast from 'react-hot-toast';
@@ -27,14 +29,16 @@ const PROCESSING_STAGE_LABELS = {
   extracting_metadata: 'Reading metadata',
   extracting_frames: 'Extracting frames',
   analyzing_frames: 'Analyzing frames (YOLO + ByteTrack)',
+  connecting_stream: 'Connecting to live stream',
+  analyzing_live_stream: 'Streaming & analyzing live frames',
   completed: 'Completed',
   failed: 'Failed',
 };
 
-function buildConfig(openUploadDialog, openResultsModal) {
+function buildConfig(openUploadDialog, openLiveDialog, openResultsModal) {
   return {
     title: 'Videos',
-    description: 'CCTV footage uploaded for computer-vision processing (upload, validation, metadata & frame extraction).',
+    description: 'CCTV footage and live camera sources analyzed for footfall, dwell time, zones & heatmaps.',
     resource: 'videos',
     entityLabel: 'Video',
     api: videosApi,
@@ -42,13 +46,31 @@ function buildConfig(openUploadDialog, openResultsModal) {
     hideCreateButton: true,
     pollIntervalMs: 5000, // reflect PROCESSING -> PROCESSED/FAILED without a manual refresh
     headerExtra: () => (
-      <Button variant="contained" startIcon={<UploadFileIcon />} onClick={openUploadDialog}>
-        Upload Video
-      </Button>
+      <>
+        <Button variant="outlined" startIcon={<LinkedCameraOutlinedIcon />} onClick={openLiveDialog}>
+          Live Camera / CCTV
+        </Button>
+        <Button variant="contained" startIcon={<UploadFileIcon />} onClick={openUploadDialog}>
+          Upload Video
+        </Button>
+      </>
     ),
     emptyValues: { title: '', sourceUrl: '', cameraLocation: '', durationSeconds: '', status: 'PENDING', recordedAt: '' },
     columns: [
       { key: 'title', label: 'Title', sortable: true },
+      {
+        key: 'sourceType',
+        label: 'Source',
+        render: (row) => (
+          <Chip
+            size="small"
+            variant="outlined"
+            color={row.sourceType === 'RTSP' || row.sourceType === 'HTTP' ? 'secondary' : row.sourceType === 'WEBCAM' ? 'info' : 'default'}
+            label={row.sourceType || (row.cvJobId ? 'UPLOAD' : 'MANUAL')}
+          />
+        ),
+        exportValue: (row) => row.sourceType || (row.cvJobId ? 'UPLOAD' : 'MANUAL'),
+      },
       { key: 'cameraLocation', label: 'Camera Location' },
       {
         key: 'status',
@@ -116,11 +138,47 @@ function buildConfig(openUploadDialog, openResultsModal) {
 
 function VideosPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [dialogMode, setDialogMode] = useState('upload');
   const [refreshKey, setRefreshKey] = useState(0);
   const [resultModalOpen, setResultModalOpen] = useState(false);
   const [resultLoading, setResultLoading] = useState(false);
   const [selectedResult, setSelectedResult] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
+  const [liveStatus, setLiveStatus] = useState(null);
+  const [stoppingStream, setStoppingStream] = useState(false);
+
+  const pollLiveStatus = useCallback(async () => {
+    try {
+      const { data } = await videosApi.streamStatus();
+      setLiveStatus(data.data || null);
+    } catch {
+      setLiveStatus(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    pollLiveStatus();
+  }, [pollLiveStatus, refreshKey]);
+
+  useEffect(() => {
+    if (!liveStatus?.running) return undefined;
+    const id = setInterval(pollLiveStatus, 3000);
+    return () => clearInterval(id);
+  }, [liveStatus?.running, pollLiveStatus]);
+
+  const handleStopStream = async () => {
+    setStoppingStream(true);
+    try {
+      await videosApi.stopStream();
+      toast.success('Live stream stopped and analytics synced');
+      await pollLiveStatus();
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to stop live stream');
+    } finally {
+      setStoppingStream(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -159,7 +217,11 @@ function VideosPage() {
     }
   };
 
-  const config = buildConfig(() => setUploadOpen(true), openResultsModal);
+  const openDialog = (mode) => {
+    setDialogMode(mode);
+    setUploadOpen(true);
+  };
+  const config = buildConfig(() => openDialog('upload'), () => openDialog('live'), openResultsModal);
   const analytics = selectedResult?.job?.analytics;
   const heatmapGrid = analytics?.heatmapGrid || selectedResult?.video?.heatmapGrid;
   const gridMax = Array.isArray(heatmapGrid)
@@ -168,9 +230,46 @@ function VideosPage() {
 
   return (
     <>
+      {liveStatus?.running && (
+        <Alert
+          severity="info"
+          className="mb-4 rounded-xl"
+          action={
+            <Button
+              color="error"
+              size="small"
+              variant="contained"
+              startIcon={stoppingStream ? <CircularProgress size={14} color="inherit" /> : <StopCircleOutlinedIcon />}
+              onClick={handleStopStream}
+              disabled={stoppingStream}
+            >
+              {stoppingStream ? 'Stopping…' : 'Stop Stream'}
+            </Button>
+          }
+        >
+          <div className="text-sm font-semibold">
+            Live {liveStatus.sourceType} Stream Active ({liveStatus.source})
+          </div>
+          <div className="text-xs mt-0.5">
+            Current people: <strong>{liveStatus.latestPersonCount ?? 0}</strong> · Unique tracks:{' '}
+            <strong>{liveStatus.totalVisitors ?? 0}</strong> · In/Out:{' '}
+            <strong>
+              {liveStatus.inCount ?? 0}/{liveStatus.outCount ?? 0}
+            </strong>{' '}
+            · Processed: <strong>{liveStatus.framesProcessed ?? 0}</strong> frames (skip {liveStatus.frameSkip || 1}) ·
+            Reconnects: <strong>{liveStatus.reconnectCount ?? 0}</strong>
+          </div>
+        </Alert>
+      )}
+      {!liveStatus?.running && liveStatus?.lastError && (
+        <Alert severity="warning" className="mb-4 rounded-xl">
+          Last live stream notice: {liveStatus.lastError}
+        </Alert>
+      )}
       <ResourcePage config={config} refreshTrigger={refreshKey} />
       <VideoUploadDialog
         open={uploadOpen}
+        initialMode={dialogMode}
         onClose={() => setUploadOpen(false)}
         onUploaded={() => setRefreshKey((k) => k + 1)}
       />

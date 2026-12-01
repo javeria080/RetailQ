@@ -36,6 +36,7 @@ function CategoriesPage() {
             color={row.isActive ? 'success' : 'default'}
           />
         ),
+        exportValue: (row) => (row.isActive ? 'Active' : 'Inactive'),
       },
       { key: 'createdAt', label: 'Created', sortable: true, render: (row) => formatDate(row.createdAt) },
     ],

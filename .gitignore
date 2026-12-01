@@ -27,6 +27,11 @@ logs/*.log
 # Runtime Storage & Uploads (keep folder placeholders only)
 backend/storage/reports/*
 !backend/storage/reports/.gitkeep
+backend/storage/product-images/*
+!backend/storage/product-images/.gitkeep
+sample-videos/*.mp4
+sample-videos/*.avi
+sample-videos/*.mov
 ai-service/app/storage/*
 !ai-service/app/storage/.gitkeep
 !ai-service/app/storage/models/

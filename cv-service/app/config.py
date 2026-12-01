@@ -65,10 +65,13 @@ class Settings(BaseSettings):
     # Cross-clip anonymous appearance re-identification threshold (Bhattacharyya similarity 0..1)
     REID_SIMILARITY_THRESHOLD: float = 0.72
 
-    # Optional bounded live RTSP / webcam stream worker (disabled by default for safety)
-    ENABLE_LIVE_STREAM: bool = False
+    # Optional bounded live RTSP / HTTP / webcam stream worker
+    ENABLE_LIVE_STREAM: bool = True
     LIVE_STREAM_SOURCE: str = ""
     LIVE_STREAM_MAX_FRAMES: int = 300
+    LIVE_STREAM_DEFAULT_FRAME_SKIP: int = 5
+    LIVE_STREAM_RECONNECT_ATTEMPTS: int = 3
+    LIVE_STREAM_RECONNECT_DELAY_SECONDS: float = 1.5
 
     # Person-detection model. yolo_detector.py loads it ONCE per process;
     # video_analyzer.py (the actual per-video analysis) and the

@@ -11,6 +11,7 @@ const categoryService = new BaseService(repository, {
   searchableFields: ['name', 'description'],
   filterableFields: ['isActive', 'parentId'],
   sortableFields: ['name', 'createdAt', 'updatedAt'],
+  include: { parent: { select: { id: true, name: true } } },
   booleanFields: ['isActive'],
 });
 

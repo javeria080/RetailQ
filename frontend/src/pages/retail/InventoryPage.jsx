@@ -81,8 +81,20 @@ function InventoryPage() {
           ) : (
             <Chip size="small" label="In Stock" color="success" />
           ),
+        exportValue: (row) => (row.quantity <= 0 ? 'Out of Stock' : row.quantity <= row.reorderLevel ? 'Low Stock' : 'In Stock'),
       },
       { key: 'lastRestockedAt', label: 'Last Restocked', render: (row) => formatDate(row.lastRestockedAt) },
+    ],
+    exportColumns: [
+      { key: 'sku', label: 'SKU', exportValue: (row) => row.product?.sku || '' },
+      { key: 'product', label: 'Product', exportValue: (row) => row.product?.name || '—' },
+      { key: 'category', label: 'Category', exportValue: (row) => row.product?.category?.name || '—' },
+      { key: 'quantity', label: 'Quantity' },
+      { key: 'reorderLevel', label: 'Reorder Level' },
+      { key: 'reorderQuantity', label: 'Reorder Qty' },
+      { key: 'location', label: 'Location' },
+      { key: 'status', label: 'Stock Status', exportValue: (row) => (row.quantity <= 0 ? 'Out of Stock' : row.quantity <= row.reorderLevel ? 'Low Stock' : 'In Stock') },
+      { key: 'lastRestockedAt', label: 'Last Restocked', exportValue: (row) => formatDate(row.lastRestockedAt) },
     ],
     formFields: [
       {

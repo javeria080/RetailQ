@@ -28,8 +28,10 @@ import Modal from '../../components/common/Modal.jsx';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import RemoteAutocomplete from '../../components/common/RemoteAutocomplete.jsx';
 import CsvImportModal from '../../components/imports/CsvImportModal.jsx';
+import ExportMenuButton from '../../components/common/ExportMenuButton.jsx';
 import useAuth from '../../hooks/useAuth';
 import { salesApi, customersApi, productsApi } from '../../api/retail.api';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 import { PAYMENT_METHOD_OPTIONS, StatusChipColor, formatCurrency, formatDateTime } from '../../utils/retailConstants';
 
 function emptyLineItem() {
@@ -235,6 +237,26 @@ function SalesPage() {
     { key: 'createdAt', label: 'Date', sortable: true, render: (row) => formatDateTime(row.createdAt) },
   ];
 
+  const exportColumns = [
+    { key: 'invoiceNumber', label: 'Invoice #' },
+    { key: 'saleDate', label: 'Sale Date', exportValue: (row) => (row.saleDate || row.createdAt ? new Date(row.saleDate || row.createdAt).toISOString().slice(0, 19).replace('T', ' ') : '') },
+    { key: 'customer', label: 'Customer', exportValue: (row) => row.customer?.fullName || 'Walk-in' },
+    { key: 'status', label: 'Status' },
+    { key: 'paymentMethod', label: 'Payment Method' },
+    { key: 'subtotal', label: 'Subtotal', exportValue: (row) => Number(row.subtotal ?? 0) },
+    { key: 'taxTotal', label: 'Tax', exportValue: (row) => Number(row.taxTotal ?? 0) },
+    { key: 'discount', label: 'Discount', exportValue: (row) => Number(row.discount ?? 0) },
+    { key: 'grandTotal', label: 'Grand Total', exportValue: (row) => Number(row.grandTotal ?? 0) },
+    {
+      key: 'items',
+      label: 'Line Items',
+      exportValue: (row) =>
+        Array.isArray(row.items)
+          ? row.items.map((it) => `${it.product?.name || it.productId} x${it.quantity}`).join('; ')
+          : '',
+    },
+  ];
+
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
@@ -242,20 +264,39 @@ function SalesPage() {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100">Sales</h1>
           <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">Point-of-sale transactions and invoice history.</p>
         </div>
-        {(canCreate || canImport) && (
-          <div className="flex items-center gap-2 flex-wrap">
-            {canImport && (
-              <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImportOpen(true)}>
-                Import CSV / Excel
-              </Button>
-            )}
-            {canCreate && (
-              <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
-                New Sale
-              </Button>
-            )}
-          </div>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          <ExportMenuButton
+            columns={exportColumns}
+            fetchRows={() =>
+              fetchAllPages(
+                salesApi.list,
+                {
+                  search: search || undefined,
+                  status: statusFilter || undefined,
+                  paymentMethod: paymentFilter || undefined,
+                  startDate: startDate || undefined,
+                  endDate: endDate || undefined,
+                  sortBy,
+                  sortOrder,
+                },
+                { maxPages: 50 }
+              )
+            }
+            fileName="sales"
+            sheetName="Sales"
+            disabled={!rows.length && meta.total === 0}
+          />
+          {canImport && (
+            <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImportOpen(true)}>
+              Import CSV / Excel
+            </Button>
+          )}
+          {canCreate && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
+              New Sale
+            </Button>
+          )}
+        </div>
       </div>
 
       <DataTable

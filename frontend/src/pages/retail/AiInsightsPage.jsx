@@ -51,6 +51,8 @@ import KpiCard from '../../components/dashboard/KpiCard.jsx';
 import SalesForecastChart from '../../components/dashboard/SalesForecastChart.jsx';
 import SegmentDistributionChart from '../../components/dashboard/SegmentDistributionChart.jsx';
 import DataTable from '../../components/common/DataTable.jsx';
+import ExportMenuButton from '../../components/common/ExportMenuButton.jsx';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 
 // Labels for the model keys the backend's Retrain All job reports.
 const TRAIN_MODEL_LABELS = {
@@ -415,25 +417,44 @@ function CustomerSegmentsTab() {
       }}
       emptyLabel="No customers have been segmented yet - retrain models to generate segments."
       toolbarExtra={
-        <FormControl size="small" className="w-48">
-          <Select
-            displayEmpty
-            value={segmentFilter}
-            onChange={(e) => {
-              setSegmentFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <MenuItem value="">All Segments</MenuItem>
-            {['CHAMPIONS', 'LOYAL_CUSTOMERS', 'POTENTIAL_LOYALIST', 'NEW_CUSTOMERS', 'AT_RISK', 'CANT_LOSE', 'HIBERNATING', 'LOST'].map(
-              (s) => (
-                <MenuItem key={s} value={s}>
-                  {s.replace(/_/g, ' ')}
-                </MenuItem>
-              )
-            )}
-          </Select>
-        </FormControl>
+        <div className="flex items-center gap-2 flex-wrap">
+          <FormControl size="small" className="w-48">
+            <Select
+              displayEmpty
+              value={segmentFilter}
+              onChange={(e) => {
+                setSegmentFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <MenuItem value="">All Segments</MenuItem>
+              {['CHAMPIONS', 'LOYAL_CUSTOMERS', 'POTENTIAL_LOYALIST', 'NEW_CUSTOMERS', 'AT_RISK', 'CANT_LOSE', 'HIBERNATING', 'LOST'].map(
+                (s) => (
+                  <MenuItem key={s} value={s}>
+                    {s.replace(/_/g, ' ')}
+                  </MenuItem>
+                )
+              )}
+            </Select>
+          </FormControl>
+          <ExportMenuButton
+            size="small"
+            columns={[
+              { key: 'customer', label: 'Customer', exportValue: (row) => row.customer?.fullName || 'Unknown' },
+              { key: 'segment', label: 'Segment' },
+              { key: 'recency', label: 'Recency (days)' },
+              { key: 'frequency', label: 'Frequency' },
+              { key: 'monetary', label: 'Monetary', exportValue: (row) => Number(row.monetary ?? 0) },
+              { key: 'generatedAt', label: 'Last Scored', exportValue: (row) => formatDateTime(row.generatedAt) },
+            ]}
+            fetchRows={() =>
+              fetchAllPages(customerSegmentsApi.list, { segment: segmentFilter || undefined, sortBy: 'monetary', sortOrder: 'desc' }, { maxPages: 25 })
+            }
+            fileName="customer-segments"
+            sheetName="Customer Segments"
+            disabled={!rows.length}
+          />
+        </div>
       }
     />
   );
@@ -464,16 +485,32 @@ function RecommendationsTab() {
       subtitle="Item-based collaborative filtering (cosine similarity)"
       loading={false}
     >
-      <div className="w-full sm:w-80 mb-4">
-        <RemoteAutocomplete
-          size="small"
-          label="Product"
-          placeholder="Search products..."
-          listFn={productsApi.list}
-          value={selectedProduct}
-          onChange={setSelectedProduct}
-          getOptionLabel={(p) => `${p.name} (${p.sku})`}
-        />
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="w-full sm:w-80">
+          <RemoteAutocomplete
+            size="small"
+            label="Product"
+            placeholder="Search products..."
+            listFn={productsApi.list}
+            value={selectedProduct}
+            onChange={setSelectedProduct}
+            getOptionLabel={(p) => `${p.name} (${p.sku})`}
+          />
+        </div>
+        {rows.length > 0 && (
+          <ExportMenuButton
+            size="small"
+            columns={[
+              { key: 'rank', label: 'Rank' },
+              { key: 'productName', label: 'Recommended Product', exportValue: (r) => r.recommendedProduct?.name || 'Unknown' },
+              { key: 'sku', label: 'SKU', exportValue: (r) => r.recommendedProduct?.sku || '' },
+              { key: 'score', label: 'Similarity %', exportValue: (r) => Number((Number(r.score || 0) * 100).toFixed(1)) },
+            ]}
+            rows={rows}
+            fileName="product-recommendations"
+            sheetName="Recommendations"
+          />
+        )}
       </div>
 
       {loading ? (
@@ -589,23 +626,43 @@ function SalesAnomaliesTab({ canReview }) {
         }}
         emptyLabel="No sales anomalies - run anomaly detection to scan recent sales."
         toolbarExtra={
-          <FormControl size="small" className="w-48">
-            <Select
-              displayEmpty
-              value={severityFilter}
-              onChange={(e) => {
-                setSeverityFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <MenuItem value="">All Severities</MenuItem>
-              {['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => (
-                <MenuItem key={s} value={s}>
-                  {s}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <div className="flex items-center gap-2 flex-wrap">
+            <FormControl size="small" className="w-48">
+              <Select
+                displayEmpty
+                value={severityFilter}
+                onChange={(e) => {
+                  setSeverityFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <MenuItem value="">All Severities</MenuItem>
+                {['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => (
+                  <MenuItem key={s} value={s}>
+                    {s}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <ExportMenuButton
+              size="small"
+              columns={[
+                { key: 'invoice', label: 'Invoice', exportValue: (row) => row.sale?.invoiceNumber || '—' },
+                { key: 'grandTotal', label: 'Amount', exportValue: (row) => Number(row.sale?.grandTotal ?? 0) },
+                { key: 'severity', label: 'Severity' },
+                { key: 'anomalyScore', label: 'Score', exportValue: (row) => Number(row.anomalyScore ?? 0) },
+                { key: 'reasons', label: 'Reasons', exportValue: (row) => (Array.isArray(row.reasons) ? row.reasons.map((r) => r.reason).join('; ') : '') },
+                { key: 'detectedAt', label: 'Detected', exportValue: (row) => formatDateTime(row.detectedAt) },
+                { key: 'status', label: 'Status', exportValue: (row) => (row.isReviewed ? 'Reviewed' : 'Pending Review') },
+              ]}
+              fetchRows={() =>
+                fetchAllPages(salesAnomaliesApi.list, { severity: severityFilter || undefined, sortBy: 'anomalyScore', sortOrder: 'desc' }, { maxPages: 25 })
+              }
+              fileName="sales-anomalies"
+              sheetName="Sales Anomalies"
+              disabled={!rows.length}
+            />
+          </div>
         }
         actions={
           canReview
@@ -700,6 +757,23 @@ function ModelRegistryTab() {
       onPageChange={() => {}}
       onLimitChange={() => {}}
       emptyLabel="No models trained yet."
+      toolbarExtra={
+        <ExportMenuButton
+          size="small"
+          columns={[
+            { key: 'name', label: 'Model' },
+            { key: 'version', label: 'Version' },
+            { key: 'status', label: 'Status' },
+            { key: 'trainingRows', label: 'Training Rows' },
+            { key: 'metrics', label: 'Metrics', exportValue: (r) => (r.metrics ? JSON.stringify(r.metrics) : '') },
+            { key: 'trainedAt', label: 'Trained At', exportValue: (r) => formatDateTime(r.trainedAt) },
+          ]}
+          rows={rows}
+          fileName="ml-models"
+          sheetName="Model Registry"
+          disabled={!rows.length}
+        />
+      }
     />
   );
 }

@@ -10,7 +10,7 @@ COPY backend ./backend
 
 WORKDIR /app/backend
 
-RUN npm ci && npx prisma generate && mkdir -p logs storage/reports
+RUN npm ci && npx prisma generate && mkdir -p logs storage/reports storage/product-images
 
 ENV NODE_ENV=production
 EXPOSE 5000

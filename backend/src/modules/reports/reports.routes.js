@@ -2,27 +2,47 @@
  * RETAILQ - Report Routes
  * Base path: /api/v1/reports
  * Uses the existing two-layer RBAC stack: authorize(role) for coarse
- * access, checkPermission('reports:<action>') for granular access
- * — same pattern as modules/users/user.routes.js.
- * Adds POST /generate and GET /:id/download on top of the standard CRUD.
+ * access, checkPermission('reports:<action>') for granular access.
  */
+const express = require('express');
 const buildCrudRoutes = require('../../common/BaseRoutes');
+const authenticate = require('../../middlewares/auth.middleware');
+const authorize = require('../../middlewares/role.middleware');
 const checkPermission = require('../../middlewares/permission.middleware');
 const validate = require('../../middlewares/validate.middleware');
+const { handleReportFileUpload } = require('../../middlewares/reportUpload.middleware');
 const { ROLES } = require('../../config/constants');
 const controller = require('./reports.controller');
 const validation = require('./reports.validation');
 
-const router = buildCrudRoutes(controller, validation, {
-  resource: 'reports',
-  roles: [ROLES.ADMIN, ROLES.MANAGER],
-});
+const router = express.Router();
 
-// Extra routes on the same router: they sit behind the authenticate +
-// authorize(role) middleware buildCrudRoutes registered above.
-//   POST /reports/generate      - build a real xlsx/csv report from live data
-//   GET  /reports/:id/download  - authenticated download of a generated file
+router.use(authenticate, authorize(ROLES.ADMIN, ROLES.MANAGER));
+
+// Generate real files from live data & upload/download report files
 router.post('/generate', checkPermission('reports:create'), validate(validation.generateSchema), controller.generate);
+router.post(
+  '/upload',
+  checkPermission('reports:create'),
+  handleReportFileUpload,
+  validate(validation.uploadSchema),
+  controller.upload
+);
+router.post(
+  '/:id/upload',
+  checkPermission('reports:update'),
+  handleReportFileUpload,
+  validate(validation.attachFileSchema),
+  controller.attachFile
+);
 router.get('/:id/download', checkPermission('reports:read'), validate(validation.idParamSchema), controller.download);
+
+router.use(
+  '/',
+  buildCrudRoutes(controller, validation, {
+    resource: 'reports',
+    roles: [ROLES.ADMIN, ROLES.MANAGER],
+  })
+);
 
 module.exports = router;

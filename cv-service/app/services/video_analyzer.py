@@ -352,6 +352,288 @@ def _resize_if_needed(frame, max_width: int):
     return cv2.resize(frame, (max_width, new_height), interpolation=cv2.INTER_AREA)
 
 
+class FrameAnalysisSession:
+    """
+    Stateful per-clip / per-stream YOLO person detection + ByteTrack + zone +
+    heatmap + queue + line-crossing accumulator. Shared by uploaded-file jobs,
+    live RTSP/HTTP camera streams, and webcam sessions so analysis logic stays
+    100% consistent across all video sources.
+    """
+
+    def __init__(
+        self,
+        job_id: str,
+        interval_seconds: float,
+        zones: Optional[dict] = None,
+        line_config: Optional[dict] = None,
+    ):
+        self.job_id = job_id
+        self.interval_seconds = max(float(interval_seconds or 1.0), 0.1)
+        self.zones = zones or DEFAULT_ZONES
+        self.active_line = line_config or DEFAULT_LINE_CONFIG
+
+        self.model = _get_model()
+        self.device = yolo_detector.get_device()
+        self.use_half = self.device.startswith("cuda")
+        self.use_bytetrack = self.model is not None and hasattr(self.model, "predict")
+        self.tracker = _create_bytetracker(self.interval_seconds) if self.use_bytetrack else None
+
+        try:
+            import torch
+
+            self.inference_ctx = torch.inference_mode
+        except Exception:  # noqa: BLE001
+            from contextlib import nullcontext
+
+            self.inference_ctx = nullcontext
+
+        self.track_frames = defaultdict(list)  # track_id -> [(frame_idx, norm_x, norm_y)]
+        self.track_best_hist = {}  # track_id -> (area, hist_vector)
+        self.zone_hits_per_frame = defaultdict(lambda: defaultdict(int))
+        self.frame_detection_counts = defaultdict(int)
+        self.zone_totals = defaultdict(int)
+        self.heatmap_counts = [[0 for _ in range(HEATMAP_GRID_COLS)] for _ in range(HEATMAP_GRID_ROWS)]
+        self.best_preview = {"count": -1, "frame": None, "boxes": []}
+        self.processed_frames = 0
+        self.latest_person_count = 0
+
+    @property
+    def model_available(self) -> bool:
+        return self.model is not None
+
+    def process_frame(self, frame_idx: int, frame) -> dict:
+        if self.model is None or frame is None:
+            return {"personCount": 0, "boxes": []}
+
+        frame = _resize_if_needed(frame, settings.ANALYSIS_MAX_WIDTH)
+        height, width = frame.shape[:2]
+        self.processed_frames += 1
+
+        frame_boxes = []
+        detections_to_record = []
+
+        if self.use_bytetrack:
+            with _predict_lock, self.inference_ctx():
+                results = self.model.predict(
+                    frame,
+                    classes=[0],
+                    conf=settings.YOLO_CONF,
+                    imgsz=settings.YOLO_IMGSZ,
+                    device=self.device,
+                    half=self.use_half,
+                    verbose=False,
+                )
+            boxes = results[0].boxes if results else None
+            if boxes is not None and len(boxes) > 0:
+                det_np = boxes.cpu().numpy()
+                tracked = self.tracker.update(det_np, frame)
+                for row in tracked:
+                    x1, y1, x2, y2, track_id = row[0], row[1], row[2], row[3], int(row[4])
+                    cx = (x1 + x2) * 0.5
+                    cy = (y1 + y2) * 0.5
+                    detections_to_record.append((cx, cy, track_id))
+                    frame_boxes.append((int(x1), int(y1), int(x2), int(y2), track_id))
+        else:
+            with _predict_lock, self.inference_ctx():
+                results = self.model.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0], verbose=False)
+            boxes = results[0].boxes if results else None
+            if boxes is not None and boxes.id is not None:
+                xywh = boxes.xywh.cpu().tolist()
+                xyxy = boxes.xyxy.cpu().tolist() if hasattr(boxes, "xyxy") else None
+                track_ids = boxes.id.int().cpu().tolist()
+                for idx_b, ((x, y, _w, _h), track_id) in enumerate(zip(xywh, track_ids)):
+                    detections_to_record.append((x, y, track_id))
+                    if xyxy and idx_b < len(xyxy):
+                        bx1, by1, bx2, by2 = xyxy[idx_b]
+                        frame_boxes.append((int(bx1), int(by1), int(bx2), int(by2), track_id))
+
+        for bx1, by1, bx2, by2, tid in frame_boxes:
+            area = max(0, bx2 - bx1) * max(0, by2 - by1)
+            prev_area = self.track_best_hist.get(tid, (-1, None))[0]
+            if area > prev_area and area > 200:
+                hist = _hsv_torso_histogram(frame, bx1, by1, bx2, by2)
+                if hist:
+                    self.track_best_hist[tid] = (area, hist)
+
+        if len(detections_to_record) > self.best_preview["count"]:
+            self.best_preview = {"count": len(detections_to_record), "frame": frame.copy(), "boxes": frame_boxes}
+
+        self.latest_person_count = len(detections_to_record)
+        for cx, cy, track_id in detections_to_record:
+            self.frame_detection_counts[frame_idx] += 1
+            norm_x = min(max(float(cx) / width, 0.0), 1.0)
+            norm_y = min(max(float(cy) / height, 0.0), 1.0)
+            self.track_frames[track_id].append((frame_idx, norm_x, norm_y))
+
+            grid_c = min(int(norm_x * HEATMAP_GRID_COLS), HEATMAP_GRID_COLS - 1)
+            grid_r = min(int(norm_y * HEATMAP_GRID_ROWS), HEATMAP_GRID_ROWS - 1)
+            self.heatmap_counts[grid_r][grid_c] += 1
+
+            zone = _zone_for_point(norm_x, norm_y, self.zones)
+            if zone:
+                self.zone_hits_per_frame[frame_idx][zone] += 1
+                self.zone_totals[zone] += 1
+
+        return {"personCount": self.latest_person_count, "boxes": frame_boxes}
+
+    def get_live_snapshot(self) -> dict:
+        in_count, out_count = _count_line_crossings(self.track_frames, self.active_line)
+        total_det = sum(self.frame_detection_counts.values())
+        avg_concurrent = total_det / max(self.processed_frames, 1)
+        most_active_zone = max(self.zone_totals.items(), key=lambda kv: kv[1])[0] if self.zone_totals else None
+        return {
+            "processedFrames": self.processed_frames,
+            "latestPersonCount": self.latest_person_count,
+            "totalVisitors": len(self.track_frames),
+            "inCount": in_count,
+            "outCount": out_count,
+            "trafficLevel": _traffic_level(avg_concurrent) if self.processed_frames else "LOW",
+            "mostActiveZone": most_active_zone,
+        }
+
+    def finalize(self, total_sample_slots: Optional[int] = None, preview_out_path: Optional[str] = None) -> dict:
+        if self.model is None:
+            return {"available": False, "error": yolo_detector.get_load_error() or "YOLO model unavailable"}
+
+        if self.processed_frames == 0:
+            return {"available": True, "isEstimate": True, "totalVisitors": 0, "note": "No readable frames to analyze."}
+
+        frame_count = total_sample_slots if total_sample_slots and total_sample_slots > 0 else self.processed_frames
+
+        # ---- Per-track summary: dwell time, path, zones visited ----
+        tracks = []
+        for track_id, points in self.track_frames.items():
+            points.sort(key=lambda p: p[0])
+            first_idx, last_idx = points[0][0], points[-1][0]
+            dwell_seconds = max((last_idx - first_idx) * self.interval_seconds, 0.0)
+            zones_visited = sorted(
+                {_zone_for_point(px, py, self.zones) for _, px, py in points if _zone_for_point(px, py, self.zones)}
+            )
+
+            tracks.append(
+                {
+                    "trackId": str(track_id),
+                    "enteredAtSeconds": round((first_idx - 1) * self.interval_seconds, 1),
+                    "exitedAtSeconds": round((last_idx - 1) * self.interval_seconds, 1),
+                    "dwellSeconds": round(dwell_seconds, 1),
+                    "path": [{"x": round(px, 4), "y": round(py, 4), "frameIndex": fi} for fi, px, py in points],
+                    "zonesVisited": zones_visited,
+                }
+            )
+
+        total_visitors = len(tracks)
+        avg_dwell_seconds = round(sum(t["dwellSeconds"] for t in tracks) / total_visitors, 1) if total_visitors else 0.0
+
+        in_count, out_count = _count_line_crossings(self.track_frames, self.active_line)
+        track_hists = {tid: pair[1] for tid, pair in self.track_best_hist.items() if pair[1]}
+        returning_visitors, new_visitors = _match_and_update_reid_gallery(track_hists, self.job_id, total_visitors)
+
+        # ---- Zone traffic / heatmap (intensity relative to the busiest zone) & per-zone dwell ----
+        zone_avg_dwells = _compute_zone_avg_dwells(self.track_frames, self.zones, self.interval_seconds)
+        max_zone_total = max(self.zone_totals.values()) if self.zone_totals else 0
+        zone_summaries = [
+            {
+                "zoneName": name,
+                "visitCount": self.zone_totals.get(name, 0),
+                "intensityScore": round((self.zone_totals.get(name, 0) / max_zone_total) * 100, 1)
+                if max_zone_total
+                else 0.0,
+                "avgDwellSeconds": zone_avg_dwells.get(name, 0.0),
+            }
+            for name in self.zones
+        ]
+        most_active_zone = max(zone_summaries, key=lambda z: z["visitCount"])["zoneName"] if zone_summaries else None
+
+        # ---- Peak traffic window: split the sampled duration into 4 buckets ----
+        duration_seconds = frame_count * self.interval_seconds
+        bucket_count = min(4, max(1, frame_count))
+        bucket_size = max(frame_count / bucket_count, 1)
+        bucket_person_counts = [0] * bucket_count
+        for frame_idx, det_count in self.frame_detection_counts.items():
+            bucket = min(int((frame_idx - 1) / bucket_size), bucket_count - 1)
+            bucket_person_counts[bucket] += det_count
+
+        peak_bucket = max(range(bucket_count), key=lambda b: bucket_person_counts[b]) if bucket_person_counts else 0
+        peak_start = peak_bucket * bucket_size * self.interval_seconds
+        peak_end = min((peak_bucket + 1) * bucket_size * self.interval_seconds, duration_seconds)
+        peak_traffic_window = f"{_format_video_time(peak_start)}-{_format_video_time(peak_end)} into the clip"
+
+        avg_concurrent = sum(bucket_person_counts) / max(self.processed_frames, 1)
+        traffic_level = _traffic_level(avg_concurrent)
+
+        # ---- Checkout queue estimate: wait time measured strictly INSIDE Checkout zone ----
+        queue = None
+        if "Checkout" in self.zones:
+            checkout_counts = [self.zone_hits_per_frame[fi].get("Checkout", 0) for fi in self.zone_hits_per_frame]
+            checkout_waits = []
+            for _tid, pts in self.track_frames.items():
+                c_frames = [fi for fi, px, py in pts if _zone_for_point(px, py, self.zones) == "Checkout"]
+                if c_frames:
+                    wait_sec = max((max(c_frames) - min(c_frames)) * self.interval_seconds, 0.0)
+                    checkout_waits.append(wait_sec)
+            if checkout_counts or checkout_waits:
+                queue = {
+                    "zoneName": "Checkout",
+                    "maxQueueLength": max(checkout_counts) if checkout_counts else 0,
+                    "avgWaitTimeSeconds": round(sum(checkout_waits) / len(checkout_waits), 1)
+                    if checkout_waits
+                    else 0.0,
+                }
+
+        # ---- Save annotated keyframe preview (bounding boxes + zone overlays + counting line) ----
+        if preview_out_path and self.best_preview["frame"] is not None:
+            try:
+                _write_preview_frame(
+                    preview_out_path,
+                    self.best_preview["frame"],
+                    self.best_preview["boxes"],
+                    self.zones,
+                    line_config=self.active_line,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"[video_analyzer] job={self.job_id} failed to write preview frame: {exc}")
+
+        max_grid = max((max(row) for row in self.heatmap_counts), default=0)
+        heatmap_grid = [
+            [round((val / max_grid) * 100, 1) if max_grid else 0.0 for val in row]
+            for row in self.heatmap_counts
+        ]
+
+        logger.info(
+            f"[video_analyzer] job={self.job_id} device={self.device} processedFrames={self.processed_frames} "
+            f"visitors={total_visitors} in={in_count} out={out_count} retEst={returning_visitors} "
+            f"avgDwell={avg_dwell_seconds}s mostActiveZone={most_active_zone}"
+        )
+
+        return {
+            "available": True,
+            "isEstimate": True,
+            "reidIsEstimate": True,
+            "tracker": "ByteTrack",
+            "device": self.device,
+            "note": (
+                "Visitor count uses anonymous ByteTrack tracks, and Returning Visitors is an approximate "
+                "clothing color histogram match across recent clips (never face/identity recognition)."
+            ),
+            "processedFrames": self.processed_frames,
+            "totalVisitors": total_visitors,
+            "estimatedUniqueVisitors": total_visitors,
+            "newVisitors": new_visitors,
+            "returningVisitors": returning_visitors,
+            "inCount": in_count,
+            "outCount": out_count,
+            "lineConfig": self.active_line,
+            "avgDwellTimeSeconds": avg_dwell_seconds,
+            "trafficLevel": traffic_level,
+            "peakTrafficWindow": peak_traffic_window,
+            "mostActiveZone": most_active_zone,
+            "zones": zone_summaries,
+            "heatmapGrid": heatmap_grid,
+            "tracks": tracks,
+            "queue": queue,
+        }
+
+
 def analyze_frames(
     job_id: str,
     frame_count: int,
@@ -366,40 +648,12 @@ def analyze_frames(
     for `job_id` (see frame_extractor.py - frames are named frame_0001.jpg,
     frame_0002.jpg, ... in FRAMES_DIR/<job_id>/) and returns the full analytics
     result.
-
-    If the YOLO/torch environment isn't available, returns
-    {"available": False, "error": "..."} instead of raising - a
-    missing optional ML dependency should degrade the video's result,
-    not break the whole upload/processing pipeline.
     """
-    model = _get_model()
-    if model is None:
+    session = FrameAnalysisSession(job_id=job_id, interval_seconds=interval_seconds, zones=zones, line_config=line_config)
+    if not session.model_available:
         return {"available": False, "error": yolo_detector.get_load_error() or "YOLO model unavailable"}
 
-    zones = zones or DEFAULT_ZONES
-    active_line = line_config or DEFAULT_LINE_CONFIG
     frames_dir = os.path.join(settings.FRAMES_DIR, job_id)
-    device = yolo_detector.get_device()
-    use_half = device.startswith("cuda")
-    use_bytetrack = hasattr(model, "predict")
-    tracker = _create_bytetracker(interval_seconds) if use_bytetrack else None
-
-    try:
-        import torch
-        inference_ctx = torch.inference_mode
-    except Exception:  # noqa: BLE001
-        from contextlib import nullcontext
-        inference_ctx = nullcontext
-
-    track_frames = defaultdict(list)  # track_id -> [(frame_idx, norm_x, norm_y)]
-    track_best_hist = {}  # track_id -> (area, hist_vector)
-    zone_hits_per_frame = defaultdict(lambda: defaultdict(int))  # frame_idx -> zone -> count
-    frame_detection_counts = defaultdict(int)  # frame_idx -> total person detections
-    zone_totals = defaultdict(int)  # zone -> total detection count across all frames
-    heatmap_counts = [[0 for _ in range(HEATMAP_GRID_COLS)] for _ in range(HEATMAP_GRID_ROWS)]
-    best_preview = {"count": -1, "frame": None, "boxes": []}
-
-    processed_frames = 0
     for frame_idx in range(1, frame_count + 1):
         if deadline is not None and time.monotonic() > deadline:
             raise ServiceError(
@@ -416,208 +670,36 @@ def analyze_frames(
             logger.warning(f"[video_analyzer] job={job_id} could not read {frame_path}, skipping")
             continue
 
-        frame = _resize_if_needed(frame, settings.ANALYSIS_MAX_WIDTH)
-        height, width = frame.shape[:2]
-        processed_frames += 1
-
-        frame_boxes = []
-        if use_bytetrack:
-            with _predict_lock, inference_ctx():
-                results = model.predict(
-                    frame,
-                    classes=[0],
-                    conf=settings.YOLO_CONF,
-                    imgsz=settings.YOLO_IMGSZ,
-                    device=device,
-                    half=use_half,
-                    verbose=False,
-                )
-            boxes = results[0].boxes if results else None
-            detections_to_record = []
-            if boxes is not None and len(boxes) > 0:
-                det_np = boxes.cpu().numpy()
-                tracked = tracker.update(det_np, frame)
-                for row in tracked:
-                    x1, y1, x2, y2, track_id = row[0], row[1], row[2], row[3], int(row[4])
-                    cx = (x1 + x2) * 0.5
-                    cy = (y1 + y2) * 0.5
-                    detections_to_record.append((cx, cy, track_id))
-                    frame_boxes.append((int(x1), int(y1), int(x2), int(y2), track_id))
-        else:
-            with _predict_lock, inference_ctx():
-                results = model.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0], verbose=False)
-            boxes = results[0].boxes if results else None
-            detections_to_record = []
-            if boxes is not None and boxes.id is not None:
-                xywh = boxes.xywh.cpu().tolist()
-                xyxy = boxes.xyxy.cpu().tolist() if hasattr(boxes, "xyxy") else None
-                track_ids = boxes.id.int().cpu().tolist()
-                for idx_b, ((x, y, _w, _h), track_id) in enumerate(zip(xywh, track_ids)):
-                    detections_to_record.append((x, y, track_id))
-                    if xyxy and idx_b < len(xyxy):
-                        bx1, by1, bx2, by2 = xyxy[idx_b]
-                        frame_boxes.append((int(bx1), int(by1), int(bx2), int(by2), track_id))
-
-        for bx1, by1, bx2, by2, tid in frame_boxes:
-            area = max(0, bx2 - bx1) * max(0, by2 - by1)
-            prev_area = track_best_hist.get(tid, (-1, None))[0]
-            if area > prev_area and area > 200:
-                hist = _hsv_torso_histogram(frame, bx1, by1, bx2, by2)
-                if hist:
-                    track_best_hist[tid] = (area, hist)
-
-        if len(detections_to_record) > best_preview["count"]:
-            best_preview = {"count": len(detections_to_record), "frame": frame.copy(), "boxes": frame_boxes}
-
-        for cx, cy, track_id in detections_to_record:
-            frame_detection_counts[frame_idx] += 1
-            norm_x = min(max(float(cx) / width, 0.0), 1.0)
-            norm_y = min(max(float(cy) / height, 0.0), 1.0)
-            track_frames[track_id].append((frame_idx, norm_x, norm_y))
-
-            grid_c = min(int(norm_x * HEATMAP_GRID_COLS), HEATMAP_GRID_COLS - 1)
-            grid_r = min(int(norm_y * HEATMAP_GRID_ROWS), HEATMAP_GRID_ROWS - 1)
-            heatmap_counts[grid_r][grid_c] += 1
-
-            zone = _zone_for_point(norm_x, norm_y, zones)
-            if zone:
-                zone_hits_per_frame[frame_idx][zone] += 1
-                zone_totals[zone] += 1
-
+        session.process_frame(frame_idx, frame)
         if progress_callback and (frame_idx % 5 == 0 or frame_idx == frame_count):
-            progress_callback(processed_frames, frame_count)
+            progress_callback(session.processed_frames, frame_count)
 
-    if processed_frames == 0:
-        return {"available": True, "isEstimate": True, "totalVisitors": 0, "note": "No readable frames to analyze."}
-
-    # ---- Per-track summary: dwell time, path, zones visited ----
-    tracks = []
-    for track_id, points in track_frames.items():
-        points.sort(key=lambda p: p[0])
-        first_idx, last_idx = points[0][0], points[-1][0]
-        dwell_seconds = max((last_idx - first_idx) * interval_seconds, 0.0)
-        zones_visited = sorted({_zone_for_point(px, py, zones) for _, px, py in points if _zone_for_point(px, py, zones)})
-
-        tracks.append(
-            {
-                "trackId": str(track_id),
-                "enteredAtSeconds": round((first_idx - 1) * interval_seconds, 1),
-                "exitedAtSeconds": round((last_idx - 1) * interval_seconds, 1),
-                "dwellSeconds": round(dwell_seconds, 1),
-                "path": [{"x": round(px, 4), "y": round(py, 4), "frameIndex": fi} for fi, px, py in points],
-                "zonesVisited": zones_visited,
-            }
-        )
-
-    total_visitors = len(tracks)
-    avg_dwell_seconds = round(sum(t["dwellSeconds"] for t in tracks) / total_visitors, 1) if total_visitors else 0.0
-
-    in_count, out_count = _count_line_crossings(track_frames, active_line)
-    track_hists = {tid: pair[1] for tid, pair in track_best_hist.items() if pair[1]}
-    returning_visitors, new_visitors = _match_and_update_reid_gallery(track_hists, job_id, total_visitors)
-
-    # ---- Zone traffic / heatmap (intensity relative to the busiest zone) & per-zone dwell ----
-    zone_avg_dwells = _compute_zone_avg_dwells(track_frames, zones, interval_seconds)
-    max_zone_total = max(zone_totals.values()) if zone_totals else 0
-    zone_summaries = [
-        {
-            "zoneName": name,
-            "visitCount": zone_totals.get(name, 0),
-            "intensityScore": round((zone_totals.get(name, 0) / max_zone_total) * 100, 1) if max_zone_total else 0.0,
-            "avgDwellSeconds": zone_avg_dwells.get(name, 0.0),
-        }
-        for name in zones
-    ]
-    most_active_zone = max(zone_summaries, key=lambda z: z["visitCount"])["zoneName"] if zone_summaries else None
-
-    # ---- Peak traffic window: split the sampled duration into 4 buckets ----
-    duration_seconds = frame_count * interval_seconds
-    bucket_count = min(4, max(1, frame_count))
-    bucket_size = max(frame_count / bucket_count, 1)
-    bucket_person_counts = [0] * bucket_count
-    for frame_idx, det_count in frame_detection_counts.items():
-        bucket = min(int((frame_idx - 1) / bucket_size), bucket_count - 1)
-        bucket_person_counts[bucket] += det_count
-
-    peak_bucket = max(range(bucket_count), key=lambda b: bucket_person_counts[b]) if bucket_person_counts else 0
-    peak_start = peak_bucket * bucket_size * interval_seconds
-    peak_end = min((peak_bucket + 1) * bucket_size * interval_seconds, duration_seconds)
-    peak_traffic_window = f"{_format_video_time(peak_start)}-{_format_video_time(peak_end)} into the clip"
-
-    avg_concurrent = sum(bucket_person_counts) / max(processed_frames, 1)
-    traffic_level = _traffic_level(avg_concurrent)
-
-    # ---- Checkout queue estimate: wait time measured strictly INSIDE Checkout zone ----
-    queue = None
-    if "Checkout" in zones:
-        checkout_counts = [zone_hits_per_frame[fi].get("Checkout", 0) for fi in zone_hits_per_frame]
-        checkout_waits = []
-        for _tid, pts in track_frames.items():
-            c_frames = [fi for fi, px, py in pts if _zone_for_point(px, py, zones) == "Checkout"]
-            if c_frames:
-                wait_sec = max((max(c_frames) - min(c_frames)) * interval_seconds, 0.0)
-                checkout_waits.append(wait_sec)
-        if checkout_counts or checkout_waits:
-            queue = {
-                "zoneName": "Checkout",
-                "maxQueueLength": max(checkout_counts) if checkout_counts else 0,
-                "avgWaitTimeSeconds": round(sum(checkout_waits) / len(checkout_waits), 1)
-                if checkout_waits
-                else 0.0,
-            }
-
-    # ---- Save annotated keyframe preview (bounding boxes + zone overlays + counting line) ----
-    if best_preview["frame"] is not None:
-        try:
-            _write_preview_frame(
-                os.path.join(frames_dir, "preview.jpg"),
-                best_preview["frame"],
-                best_preview["boxes"],
-                zones,
-                line_config=active_line,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[video_analyzer] job={job_id} failed to write preview frame: {exc}")
-
-    max_grid = max((max(row) for row in heatmap_counts), default=0)
-    heatmap_grid = [
-        [round((val / max_grid) * 100, 1) if max_grid else 0.0 for val in row]
-        for row in heatmap_counts
-    ]
-
-    logger.info(
-        f"[video_analyzer] job={job_id} device={device} processedFrames={processed_frames} "
-        f"visitors={total_visitors} in={in_count} out={out_count} retEst={returning_visitors} "
-        f"avgDwell={avg_dwell_seconds}s mostActiveZone={most_active_zone}"
+    return session.finalize(
+        total_sample_slots=frame_count,
+        preview_out_path=os.path.join(frames_dir, "preview.jpg"),
     )
 
-    return {
-        "available": True,
-        "isEstimate": True,
-        "reidIsEstimate": True,
-        "tracker": "ByteTrack",
-        "device": device,
-        "note": (
-            "Visitor count uses anonymous ByteTrack tracks, and Returning Visitors is an approximate "
-            "clothing color histogram match across recent clips (never face/identity recognition)."
-        ),
-        "processedFrames": processed_frames,
-        "totalVisitors": total_visitors,
-        "estimatedUniqueVisitors": total_visitors,
-        "newVisitors": new_visitors,
-        "returningVisitors": returning_visitors,
-        "inCount": in_count,
-        "outCount": out_count,
-        "lineConfig": active_line,
-        "avgDwellTimeSeconds": avg_dwell_seconds,
-        "trafficLevel": traffic_level,
-        "peakTrafficWindow": peak_traffic_window,
-        "mostActiveZone": most_active_zone,
-        "zones": zone_summaries,
-        "heatmapGrid": heatmap_grid,
-        "tracks": tracks,
-        "queue": queue,
-    }
+
+def analyze_frame_list(
+    frames: list,
+    job_id: str,
+    interval_seconds: float = 1.0,
+    zones: Optional[dict] = None,
+    line_config: Optional[dict] = None,
+) -> dict:
+    """Runs the shared FrameAnalysisSession over an in-memory frame list (e.g. browser webcam capture)."""
+    session = FrameAnalysisSession(job_id=job_id, interval_seconds=interval_seconds, zones=zones, line_config=line_config)
+    if not session.model_available:
+        return {"available": False, "error": yolo_detector.get_load_error() or "YOLO model unavailable"}
+
+    for idx, frame in enumerate(frames, start=1):
+        session.process_frame(idx, frame)
+
+    frames_dir = os.path.join(settings.FRAMES_DIR, job_id)
+    return session.finalize(
+        total_sample_slots=len(frames),
+        preview_out_path=os.path.join(frames_dir, "preview.jpg"),
+    )
 
 
 def _write_preview_frame(

@@ -49,4 +49,65 @@ const getPreviewFrame = asyncHandler(async (req, res) => {
   return res.status(HTTP_STATUS.OK).send(imageBuffer);
 });
 
-module.exports = { ...crud, upload, refreshStatus, getResult, syncAnalytics, getPreviewFrame };
+const listCameras = asyncHandler(async (_req, res) => {
+  const rows = await service.listCameras();
+  return res.status(HTTP_STATUS.OK).json(new ApiResponse(HTTP_STATUS.OK, rows, 'Cameras fetched successfully'));
+});
+
+const createCamera = asyncHandler(async (req, res) => {
+  const created = await service.createCamera(req.body, req.user?.id || null);
+  return res.status(HTTP_STATUS.CREATED).json(new ApiResponse(HTTP_STATUS.CREATED, created, 'Camera saved successfully'));
+});
+
+const updateCamera = asyncHandler(async (req, res) => {
+  const updated = await service.updateCamera(req.params.cameraId, req.body);
+  return res.status(HTTP_STATUS.OK).json(new ApiResponse(HTTP_STATUS.OK, updated, 'Camera updated successfully'));
+});
+
+const deleteCamera = asyncHandler(async (req, res) => {
+  await service.deleteCamera(req.params.cameraId);
+  return res.status(HTTP_STATUS.OK).json(new ApiResponse(HTTP_STATUS.OK, null, 'Camera deleted successfully'));
+});
+
+const testCamera = asyncHandler(async (req, res) => {
+  const result = await service.testCameraConnection(req.body);
+  return res.status(HTTP_STATUS.OK).json(new ApiResponse(HTTP_STATUS.OK, result, result.message || 'Camera test completed'));
+});
+
+const startStream = asyncHandler(async (req, res) => {
+  const result = await service.startLiveStream(req.body);
+  return res.status(HTTP_STATUS.ACCEPTED).json(new ApiResponse(HTTP_STATUS.ACCEPTED, result, 'Live stream analysis started'));
+});
+
+const stopStream = asyncHandler(async (_req, res) => {
+  const result = await service.stopLiveStream();
+  return res.status(HTTP_STATUS.OK).json(new ApiResponse(HTTP_STATUS.OK, result, 'Live stream stopped'));
+});
+
+const streamStatus = asyncHandler(async (_req, res) => {
+  const result = await service.getLiveStreamStatus();
+  return res.status(HTTP_STATUS.OK).json(new ApiResponse(HTTP_STATUS.OK, result, 'Live stream status fetched'));
+});
+
+const webcamCapture = asyncHandler(async (req, res) => {
+  const record = await service.analyzeWebcamCapture(req.body);
+  return res.status(HTTP_STATUS.CREATED).json(new ApiResponse(HTTP_STATUS.CREATED, record, 'Webcam frames analyzed successfully'));
+});
+
+module.exports = {
+  ...crud,
+  upload,
+  refreshStatus,
+  getResult,
+  syncAnalytics,
+  getPreviewFrame,
+  listCameras,
+  createCamera,
+  updateCamera,
+  deleteCamera,
+  testCamera,
+  startStream,
+  stopStream,
+  streamStatus,
+  webcamCapture,
+};

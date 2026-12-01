@@ -100,4 +100,63 @@ async function getPreviewFrame(jobId) {
   }
 }
 
-module.exports = { uploadVideo, getJobStatus, getJobResult, deleteJob, getPreviewFrame };
+async function testStream(payload) {
+  try {
+    const { data } = await cvServiceHttp.post('/video/stream/test', payload, { timeout: 20000 });
+    return data?.data ?? data;
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+async function startStream(payload) {
+  try {
+    const { data } = await cvServiceHttp.post('/video/stream/start', payload, { timeout: 30000 });
+    return data?.data ?? data;
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+async function stopStream() {
+  try {
+    const { data } = await cvServiceHttp.post('/video/stream/stop', {}, { timeout: 20000 });
+    return data?.data ?? data;
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+async function getStreamStatus() {
+  try {
+    const { data } = await cvServiceHttp.get('/video/stream/status', { timeout: 10000 });
+    return data?.data ?? data;
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+async function analyzeFramesBatch(payload) {
+  try {
+    const { data } = await cvServiceHttp.post('/video/stream/analyze-frames', payload, {
+      timeout: 120000,
+      maxBodyLength: Infinity,
+    });
+    return data?.data ?? data;
+  } catch (error) {
+    throw normalizeError(error);
+  }
+}
+
+module.exports = {
+  uploadVideo,
+  getJobStatus,
+  getJobResult,
+  deleteJob,
+  getPreviewFrame,
+  testStream,
+  startStream,
+  stopStream,
+  getStreamStatus,
+  analyzeFramesBatch,
+};

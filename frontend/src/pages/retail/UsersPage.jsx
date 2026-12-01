@@ -55,11 +55,13 @@ const config = {
           color={row.role === 'ADMIN' ? 'secondary' : row.role === 'MANAGER' ? 'primary' : 'default'}
         />
       ),
+      exportValue: (row) => row.role,
     },
     {
       key: 'status',
       label: 'Status',
       render: (row) => <Chip size="small" label={row.status} color={StatusChipColor(row.status)} />,
+      exportValue: (row) => row.status,
     },
     { key: 'createdAt', label: 'Created', render: (row) => formatDateTime(row.createdAt) },
   ],

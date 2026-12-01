@@ -29,6 +29,7 @@ const baseConfig = {
       render: (row) => (
         <Chip size="small" label={row.isActive ? 'Active' : 'Inactive'} color={row.isActive ? 'success' : 'default'} />
       ),
+      exportValue: (row) => (row.isActive ? 'Active' : 'Inactive'),
     },
     { key: 'createdAt', label: 'Joined', sortable: true, render: (row) => formatDate(row.createdAt) },
   ],

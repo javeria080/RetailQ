@@ -18,8 +18,10 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import toast from 'react-hot-toast';
 import DataTable from '../../components/common/DataTable.jsx';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
+import ExportMenuButton from '../../components/common/ExportMenuButton.jsx';
 import { ImportWorkflowPanel } from '../../components/imports/CsvImportModal.jsx';
 import importsApi from '../../api/imports.api';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 import { IMPORT_TYPE_OPTIONS, StatusChipColor, formatDateTime } from '../../utils/retailConstants';
 
 function ImportCenterPage() {
@@ -153,9 +155,29 @@ function ImportCenterPage() {
         onLimitChange={(limit) => setHistoryParams((p) => ({ ...p, limit, page: 1 }))}
         emptyLabel="No imports have been run yet."
         toolbarExtra={
-          <IconButton size="small" onClick={fetchHistory} title="Refresh">
-            <ReplayIcon fontSize="small" />
-          </IconButton>
+          <div className="flex items-center gap-2">
+            <ExportMenuButton
+              size="small"
+              columns={[
+                { key: 'type', label: 'Type' },
+                { key: 'fileName', label: 'File' },
+                { key: 'format', label: 'Format' },
+                { key: 'status', label: 'Status' },
+                { key: 'importedRows', label: 'Imported Rows' },
+                { key: 'duplicatesAccepted', label: 'Duplicates Accepted', exportValue: (r) => r.errorLog?.summary?.duplicatesAccepted ?? 0 },
+                { key: 'failedRows', label: 'Failed Rows' },
+                { key: 'createdAt', label: 'Started', exportValue: (r) => formatDateTime(r.startedAt || r.createdAt) },
+                { key: 'completedAt', label: 'Completed', exportValue: (r) => formatDateTime(r.completedAt) },
+              ]}
+              fetchRows={() => fetchAllPages(importsApi.listLogs, { sortBy: historyParams.sortBy, sortOrder: historyParams.sortOrder }, { maxPages: 25 })}
+              fileName="import-history"
+              sheetName="Import History"
+              disabled={!history.rows.length}
+            />
+            <IconButton size="small" onClick={fetchHistory} title="Refresh">
+              <ReplayIcon fontSize="small" />
+            </IconButton>
+          </div>
         }
         actions={(row) => (
           <>

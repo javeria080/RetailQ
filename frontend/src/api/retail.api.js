@@ -9,7 +9,21 @@ import { downloadBlob, fileNameFromDisposition } from '../utils/downloadBlob';
 
 export const categoriesApi = createCrudApi('categories');
 export const suppliersApi = createCrudApi('suppliers');
-export const productsApi = createCrudApi('products');
+export const productsApi = {
+  ...createCrudApi('products'),
+  uploadImage: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return axiosClient.post('/products/upload-image', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  getImageBlobUrl: async (pathOrUrl) => {
+    const clean = String(pathOrUrl || '').replace(/^\/api\/v1/, '');
+    const response = await axiosClient.get(clean, { responseType: 'blob' });
+    return URL.createObjectURL(response.data);
+  },
+};
 export const inventoryApi = {
   ...createCrudApi('inventory'),
   movements: (params = {}) => axiosClient.get('/inventory/movements', { params }),
@@ -20,9 +34,17 @@ export const forecastsApi = createCrudApi('forecasts');
 export const notificationsApi = createCrudApi('notifications');
 export const reportsApi = {
   ...createCrudApi('reports'),
-  // Builds a real xlsx/csv report from live data and registers it
+  // Builds a real xlsx/csv/pdf report from live data and registers it
   // (see backend/src/modules/reports/reports.generator.js).
   generate: (payload) => axiosClient.post('/reports/generate', payload),
+  upload: (formData) =>
+    axiosClient.post('/reports/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  attachFile: (id, formData) =>
+    axiosClient.post(`/reports/${id}/upload`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
   // The download endpoint is authenticated, so a plain <a href> would be
   // rejected - fetch it with the Authorization header and save the blob.
   download: async (id, fallbackName = 'report') => {
@@ -53,6 +75,15 @@ export const videosApi = {
     const response = await axiosClient.get(`/videos/${id}/preview-frame`, { responseType: 'blob' });
     return URL.createObjectURL(response.data);
   },
+  listCameras: () => axiosClient.get('/videos/cameras'),
+  createCamera: (payload) => axiosClient.post('/videos/cameras', payload),
+  updateCamera: (cameraId, payload) => axiosClient.patch(`/videos/cameras/${cameraId}`, payload),
+  deleteCamera: (cameraId) => axiosClient.delete(`/videos/cameras/${cameraId}`),
+  testCamera: (payload) => axiosClient.post('/videos/cameras/test', payload),
+  streamStatus: () => axiosClient.get('/videos/stream/status'),
+  startStream: (payload) => axiosClient.post('/videos/stream/start', payload),
+  stopStream: () => axiosClient.post('/videos/stream/stop'),
+  webcamCapture: (payload) => axiosClient.post('/videos/webcam-capture', payload),
 };
 export const visitorAnalyticsApi = createCrudApi('visitor-analytics');
 export const heatmapAnalyticsApi = createCrudApi('heatmap-analytics');

@@ -7,14 +7,14 @@
  * editable from the UI.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Chip, IconButton, MenuItem, TextField, Tooltip } from '@mui/material';
+import { Chip, IconButton, MenuItem, TextField, Tooltip } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import DownloadIcon from '@mui/icons-material/Download';
 import toast from 'react-hot-toast';
 import DataTable from '../../components/common/DataTable.jsx';
+import ExportMenuButton from '../../components/common/ExportMenuButton.jsx';
 import { auditLogsApi } from '../../api/retail.api';
 import { formatDateTime } from '../../utils/retailConstants';
-import { downloadBlob } from '../../utils/downloadBlob';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 
 // Actions the backend records (auth, users, sales voids/refunds, etc.). Free-text
 // `search` also matches any other action string.
@@ -115,21 +115,15 @@ function AuditLogsPage() {
     { key: 'ipAddress', label: 'IP address', render: (row) => row.ipAddress || '—' },
   ];
 
-  const handleExportCsv = () => {
-    const header = ['When', 'User', 'Email', 'Action', 'Entity', 'EntityId', 'IP Address'];
-    const csvRows = rows.map((r) => [
-      r.createdAt || '',
-      r.user?.fullName || 'Unknown',
-      r.user?.email || '',
-      r.action || '',
-      r.entity || '',
-      r.entityId || '',
-      r.ipAddress || '',
-    ]);
-    const escape = (v) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = [header, ...csvRows].map((line) => line.map(escape).join(',')).join('\n');
-    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), 'audit-logs.csv');
-  };
+  const exportColumns = [
+    { key: 'createdAt', label: 'When', exportValue: (r) => (r.createdAt ? new Date(r.createdAt).toISOString().slice(0, 19).replace('T', ' ') : '') },
+    { key: 'userName', label: 'User', exportValue: (r) => r.user?.fullName || 'Unknown' },
+    { key: 'userEmail', label: 'Email', exportValue: (r) => r.user?.email || '' },
+    { key: 'action', label: 'Action' },
+    { key: 'entity', label: 'Entity', exportValue: (r) => r.entity || '' },
+    { key: 'entityId', label: 'Entity ID', exportValue: (r) => r.entityId || '' },
+    { key: 'ipAddress', label: 'IP Address', exportValue: (r) => r.ipAddress || '' },
+  ];
 
   return (
     <div>
@@ -140,16 +134,27 @@ function AuditLogsPage() {
             Read-only record of security-relevant activity — sign-ins, user role changes, voids/refunds, and password resets. Visible to administrators only.
           </p>
         </div>
-        <Button
-          variant="outlined"
+        <ExportMenuButton
+          columns={exportColumns}
+          fetchRows={() =>
+            fetchAllPages(
+              auditLogsApi.list,
+              {
+                search: search || undefined,
+                sortBy,
+                sortOrder,
+                action: action || undefined,
+                from: from || undefined,
+                to: to || undefined,
+              },
+              { maxPages: 50 }
+            )
+          }
+          fileName="audit-logs"
+          sheetName="Audit Logs"
           size="small"
-          className="whitespace-nowrap shrink-0"
-          startIcon={<DownloadIcon />}
-          onClick={handleExportCsv}
-          disabled={!rows.length}
-        >
-          Export CSV
-        </Button>
+          disabled={!rows.length && meta.total === 0}
+        />
       </div>
 
       <DataTable

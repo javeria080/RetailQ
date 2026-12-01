@@ -23,7 +23,12 @@ import {
   FormControlLabel,
   Button,
   CircularProgress,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import LinkIcon from '@mui/icons-material/Link';
+import toast from 'react-hot-toast';
 import { RemoteAutocompleteById } from './RemoteAutocomplete.jsx';
 
 function fieldValue(values, field) {
@@ -36,6 +41,78 @@ function fieldValue(values, field) {
     return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
   }
   return v;
+}
+
+function FileOrLinkField({ field, value, error, helperText, disabled, onChange }) {
+  const isUploadedPath = typeof value === 'string' && value.startsWith('/api/');
+  const [sourceMode, setSourceMode] = useState(isUploadedPath ? 'upload' : 'link');
+  const [uploading, setUploading] = useState(false);
+
+  const handleFilePick = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (field.maxSizeMb && file.size > field.maxSizeMb * 1024 * 1024) {
+      toast.error(`File exceeds maximum size of ${field.maxSizeMb}MB`);
+      e.target.value = '';
+      return;
+    }
+    setUploading(true);
+    try {
+      const uploadedUrl = await field.onUpload(file);
+      onChange(uploadedUrl);
+      toast.success('File uploaded');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to upload file');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 mb-2">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <span className="text-xs font-medium text-gray-600 dark:text-slate-300">{field.label}</span>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={sourceMode}
+          disabled={disabled || uploading}
+          onChange={(_e, val) => {
+            if (val) setSourceMode(val);
+          }}
+        >
+          <ToggleButton value="link" className="!text-xs !py-0.5">
+            <LinkIcon sx={{ fontSize: 14, mr: 0.4 }} /> Link
+          </ToggleButton>
+          <ToggleButton value="upload" className="!text-xs !py-0.5">
+            <UploadFileIcon sx={{ fontSize: 14, mr: 0.4 }} /> Upload File
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </div>
+      {sourceMode === 'link' ? (
+        <TextField
+          fullWidth
+          size="small"
+          placeholder={field.placeholder || 'https://...'}
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          error={error}
+          helperText={helperText}
+        />
+      ) : (
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button size="small" variant="outlined" component="label" startIcon={uploading ? <CircularProgress size={14} /> : <UploadFileIcon />} disabled={disabled || uploading}>
+            {uploading ? 'Uploading…' : value && isUploadedPath ? 'Replace Uploaded File' : 'Choose Image / File'}
+            <input type="file" hidden accept={field.accept || '*/*'} onChange={handleFilePick} />
+          </Button>
+          {value && (
+            <span className="text-xs text-gray-500 dark:text-slate-400 truncate max-w-xs">{value}</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function DynamicForm({
@@ -132,6 +209,21 @@ function DynamicForm({
                   onChange={(id) => handleChange(field, id)}
                   error={!!mergedErrors[field.name]}
                   helperText={mergedErrors[field.name] || field.helperText}
+                />
+              </div>
+            );
+          }
+
+          if (field.type === 'file-or-link') {
+            return (
+              <div key={field.name} className={colSpan}>
+                <FileOrLinkField
+                  field={field}
+                  value={fieldValue(values, field)}
+                  error={!!mergedErrors[field.name]}
+                  helperText={mergedErrors[field.name] || field.helperText}
+                  disabled={isDisabled}
+                  onChange={(val) => handleChange(field, val)}
                 />
               </div>
             );

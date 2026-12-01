@@ -58,8 +58,23 @@ function ProductsPage() {
         render: (row) => (
           <Chip size="small" label={row.isActive ? 'Active' : 'Inactive'} color={row.isActive ? 'success' : 'default'} />
         ),
+        exportValue: (row) => (row.isActive ? 'Active' : 'Inactive'),
       },
       { key: 'createdAt', label: 'Created', sortable: true, render: (row) => formatDate(row.createdAt) },
+    ],
+    exportColumns: [
+      { key: 'sku', label: 'SKU' },
+      { key: 'name', label: 'Name' },
+      { key: 'category', label: 'Category', exportValue: (row) => row.category?.name || 'Uncategorized' },
+      { key: 'supplier', label: 'Supplier', exportValue: (row) => row.supplier?.name || '—' },
+      { key: 'barcode', label: 'Barcode' },
+      { key: 'unit', label: 'Unit' },
+      { key: 'costPrice', label: 'Cost Price', exportValue: (row) => Number(row.costPrice ?? 0) },
+      { key: 'unitPrice', label: 'Selling Price', exportValue: (row) => Number(row.unitPrice ?? 0) },
+      { key: 'taxRate', label: 'Tax Rate (%)', exportValue: (row) => Number(row.taxRate ?? 0) },
+      { key: 'inventory', label: 'Stock', exportValue: (row) => row.inventory?.quantity ?? 0 },
+      { key: 'isActive', label: 'Status', exportValue: (row) => (row.isActive ? 'Active' : 'Inactive') },
+      { key: 'createdAt', label: 'Created', exportValue: (row) => formatDate(row.createdAt) },
     ],
     formFields: [
       { name: 'sku', label: 'SKU', type: 'text', required: true },
@@ -72,13 +87,26 @@ function ProductsPage() {
       { name: 'taxRate', label: 'Tax Rate (%)', type: 'number', min: 0, max: 100, step: '0.01' },
       { name: 'categoryId', label: 'Category', type: 'select', options: categoryOptions, placeholder: 'Uncategorized' },
       { name: 'supplierId', label: 'Supplier', type: 'select', options: supplierOptions, placeholder: 'No supplier' },
-      { name: 'imageUrl', label: 'Image URL', type: 'text', fullWidth: true },
+      {
+        name: 'imageUrl',
+        label: 'Product Image (Link or Upload)',
+        type: 'file-or-link',
+        accept: '.png,.jpg,.jpeg,.webp,.gif,image/*',
+        maxSizeMb: 10,
+        placeholder: 'https://example.com/product.jpg',
+        fullWidth: true,
+        onUpload: async (file) => {
+          const { data } = await productsApi.uploadImage(file);
+          return data.data.imageUrl;
+        },
+      },
       { name: 'isActive', label: 'Active', type: 'checkbox' },
     ],
     beforeSubmit: (values) => ({
       ...values,
       categoryId: values.categoryId || null,
       supplierId: values.supplierId || null,
+      imageUrl: values.imageUrl || null,
       costPrice: Number(values.costPrice),
       unitPrice: Number(values.unitPrice),
       taxRate: values.taxRate === '' ? 0 : Number(values.taxRate),

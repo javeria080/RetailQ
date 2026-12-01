@@ -15,11 +15,26 @@ const inventoryAlerts = require('./inventory.alerts');
 
 const inventoryService = new BaseService(repository, {
   entityName: 'Inventory',
-  searchableFields: [],
+  searchableFields: ['location'],
   filterableFields: ['productId'],
   sortableFields: ['quantity', 'reorderLevel', 'createdAt', 'updatedAt'],
-  include: { product: true },
+  include: { product: { include: { category: { select: { id: true, name: true } } } } },
 });
+
+const baseBuildWhere = inventoryService.buildWhere.bind(inventoryService);
+inventoryService.buildWhere = function buildInventoryWhere(query, extraWhere = {}) {
+  const baseWhere = baseBuildWhere({ ...query, search: undefined }, extraWhere);
+  const term = query?.search ? String(query.search).trim() : '';
+  if (!term) return baseWhere;
+  const searchOr = {
+    OR: [
+      { location: { contains: term } },
+      { product: { name: { contains: term } } },
+      { product: { sku: { contains: term } } },
+    ],
+  };
+  return Object.keys(baseWhere).length ? { AND: [baseWhere, searchOr] } : searchOr;
+};
 
 const baseCreate = inventoryService.create.bind(inventoryService);
 const baseUpdate = inventoryService.update.bind(inventoryService);

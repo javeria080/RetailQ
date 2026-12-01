@@ -18,7 +18,9 @@ import DataTable from './DataTable.jsx';
 import Modal from './Modal.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import DynamicForm from './DynamicForm.jsx';
+import ExportMenuButton from './ExportMenuButton.jsx';
 import useAuth from '../../hooks/useAuth';
+import { fetchAllPages } from '../../utils/fetchAllPages';
 
 /**
  * @param {object} config
@@ -112,6 +114,10 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
   }, [config.pollIntervalMs, fetchRows]);
 
   const openCreate = () => {
+    if (typeof config.onOpenCreate === 'function') {
+      config.onOpenCreate({ refresh: fetchRows });
+      return;
+    }
     setMode('create');
     setFormValues(config.emptyValues || {});
     setFormErrors({});
@@ -120,6 +126,10 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
   };
 
   const openEdit = (row) => {
+    if (typeof config.onOpenEdit === 'function') {
+      config.onOpenEdit(row, { refresh: fetchRows });
+      return;
+    }
     setMode('edit');
     setFormValues(config.mapRowToForm ? config.mapRowToForm(row) : row);
     setFormErrors({});
@@ -186,16 +196,34 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100">{config.title}</h1>
           {config.description && <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">{config.description}</p>}
         </div>
-        {(canCreate && !config.hideCreateButton) || config.headerExtra ? (
-          <div className="flex items-center gap-2 flex-wrap">
-            {config.headerExtra && config.headerExtra({ refresh: fetchRows })}
-            {canCreate && !config.hideCreateButton && (
-              <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
-                Add {entityLabel}
-              </Button>
-            )}
-          </div>
-        ) : null}
+        <div className="flex items-center gap-2 flex-wrap">
+          {!config.hideExportButton && (
+            <ExportMenuButton
+              columns={config.exportColumns || config.columns}
+              fetchRows={() =>
+                fetchAllPages(
+                  config.api.list,
+                  {
+                    search: search || undefined,
+                    sortBy,
+                    sortOrder,
+                    ...extraFilters,
+                  },
+                  { maxPages: 50 }
+                )
+              }
+              fileName={config.resource || config.title}
+              sheetName={config.title}
+              disabled={!rows.length && meta.total === 0}
+            />
+          )}
+          {config.headerExtra && config.headerExtra({ refresh: fetchRows })}
+          {canCreate && !config.hideCreateButton && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
+              Add {entityLabel}
+            </Button>
+          )}
+        </div>
       </div>
 
       <DataTable

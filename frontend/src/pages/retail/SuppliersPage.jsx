@@ -19,12 +19,14 @@ const config = {
     { key: 'contactPerson', label: 'Contact Person' },
     { key: 'email', label: 'Email' },
     { key: 'phone', label: 'Phone' },
+    { key: 'address', label: 'Address', skipExport: false, render: (row) => row.address || '—' },
     {
       key: 'isActive',
       label: 'Status',
       render: (row) => (
         <Chip size="small" label={row.isActive ? 'Active' : 'Inactive'} color={row.isActive ? 'success' : 'default'} />
       ),
+      exportValue: (row) => (row.isActive ? 'Active' : 'Inactive'),
     },
     { key: 'createdAt', label: 'Created', sortable: true, render: (row) => formatDate(row.createdAt) },
   ],

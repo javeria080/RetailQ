@@ -514,9 +514,13 @@ model Report {
   // Author user. Plain FK to users.id — see module header note.
   generatedBy String @map("generated_by")
 
-  fileUrl     String?  @map("file_url")
-  periodStart DateTime? @map("period_start")
-  periodEnd   DateTime? @map("period_end")
+  fileUrl          String?   @map("file_url")
+  fileSource       String?   @map("file_source")
+  originalFileName String?   @map("original_file_name")
+  fileMimeType     String?   @map("file_mime_type")
+  fileSizeBytes    Int?      @map("file_size_bytes")
+  periodStart      DateTime? @map("period_start")
+  periodEnd        DateTime? @map("period_end")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -566,6 +570,8 @@ model Video {
   inCount          Int?     @map("in_count")
   outCount         Int?     @map("out_count")
   lineConfig       Json?    @map("line_config")
+  sourceType       String   @default("UPLOAD") @map("source_type")
+  cameraId         String?  @map("camera_id")
 
   visitorAnalytics  VisitorAnalytics[]
   heatmapAnalytics  HeatmapAnalytics[]
@@ -575,6 +581,32 @@ model Video {
   @@map("videos")
   @@index([status])
   @@index([cvJobId])
+  @@index([cameraId])
+}
+
+model CameraSource {
+  id                String    @id @default(uuid())
+  name              String
+  sourceType        String    @default("RTSP") @map("source_type")
+  streamUrl         String    @map("stream_url") @db.VarChar(512)
+  cameraLocation    String?   @map("camera_location")
+  username          String?
+  passwordEncrypted String?   @map("password_encrypted") @db.Text
+  frameSkip         Int       @default(5) @map("frame_skip")
+  storeRawVideo     Boolean   @default(false) @map("store_raw_video")
+  zonesConfig       Json?     @map("zones_config")
+  lineConfig        Json?     @map("line_config")
+  isActive          Boolean   @default(true) @map("is_active")
+  lastTestedAt      DateTime? @map("last_tested_at")
+  lastTestStatus    String?   @map("last_test_status")
+  lastTestMessage   String?   @map("last_test_message") @db.Text
+  createdById       String?   @map("created_by_id")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@map("cameras")
+  @@index([isActive])
+  @@index([sourceType])
 }
 
 model VisitorAnalytics {

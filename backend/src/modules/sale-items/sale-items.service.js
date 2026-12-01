@@ -48,4 +48,19 @@ const saleItemService = new BaseService(repository, {
   },
 });
 
+const baseSaleItemBuildWhere = saleItemService.buildWhere.bind(saleItemService);
+saleItemService.buildWhere = function buildSaleItemWhere(query, extraWhere = {}) {
+  const baseWhere = baseSaleItemBuildWhere(query, extraWhere);
+  const term = query?.search ? String(query.search).trim() : '';
+  if (!term) return baseWhere;
+  const searchOr = {
+    OR: [
+      { sale: { invoiceNumber: { contains: term } } },
+      { product: { name: { contains: term } } },
+      { product: { sku: { contains: term } } },
+    ],
+  };
+  return Object.keys(baseWhere).length ? { AND: [baseWhere, searchOr] } : searchOr;
+};
+
 module.exports = saleItemService;

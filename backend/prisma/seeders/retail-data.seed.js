@@ -241,21 +241,39 @@ async function seedRetailData(prisma, { adminId, managerId, cashierId }) {
   }
   console.log(`Seeded ${notificationCount} notifications`);
 
-  // ---- Reports ----
+  // ---- Reports (generate real downloadable .xlsx files for all 4 types) ----
+  const reportService = require('../../src/modules/reports/reports.service');
   const reportTypes = ['SALES_REPORT', 'INVENTORY_REPORT', 'FINANCIAL_REPORT', 'ANALYTICS_REPORT'];
   let reportCount = 0;
   for (const type of reportTypes) {
     const periodEnd = daysAgo(0);
     const periodStart = daysAgo(30);
-    await prisma.report.create({
-      data: {
-        title: `${type.replace(/_/g, ' ')} — ${periodStart.toISOString().slice(0, 10)} to ${periodEnd.toISOString().slice(0, 10)}`,
-        type,
-        generatedBy: pick([adminId, managerId]),
-        periodStart,
-        periodEnd,
-      },
-    });
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await reportService.generate(
+        {
+          type,
+          format: 'xlsx',
+          title: `${type.replace(/_/g, ' ')} — ${periodStart.toISOString().slice(0, 10)} to ${periodEnd.toISOString().slice(0, 10)}`,
+          periodStart,
+          periodEnd,
+        },
+        pick([adminId, managerId])
+      );
+    } catch {
+      // Fallback to metadata row if file generation is unavailable in restricted env
+      // eslint-disable-next-line no-await-in-loop
+      await prisma.report.create({
+        data: {
+          title: `${type.replace(/_/g, ' ')} — ${periodStart.toISOString().slice(0, 10)} to ${periodEnd.toISOString().slice(0, 10)}`,
+          type,
+          generatedBy: pick([adminId, managerId]),
+          periodStart,
+          periodEnd,
+          fileSource: 'GENERATED',
+        },
+      });
+    }
     reportCount += 1;
   }
   console.log(`Seeded ${reportCount} reports`);

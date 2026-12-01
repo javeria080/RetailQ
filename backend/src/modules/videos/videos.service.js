@@ -21,6 +21,7 @@ const fs = require('fs');
 const BaseService = require('../../common/BaseService');
 const repository = require('./videos.repository');
 const cvClient = require('./cv.client');
+const { encryptSecret, decryptSecret, redactStreamUrl, sanitizeCamera } = require('./camera.crypto');
 const ApiError = require('../../common/ApiError');
 const logger = require('../../config/logger');
 const { prisma } = require('../../config/db');
@@ -89,6 +90,7 @@ async function upload(file, fields = {}) {
     const record = await repository.create({
       title: fields.title?.trim() || file.originalname,
       sourceUrl: `cv-service://${job.jobId}`,
+      sourceType: 'UPLOAD',
       cameraLocation: fields.cameraLocation || null,
       recordedAt: fields.recordedAt ? new Date(fields.recordedAt) : new Date(),
       status: job.status, // PROCESSING
@@ -424,6 +426,272 @@ function stopVideoSyncSweeper() {
   videoSyncTimer = null;
 }
 
+// ---------------------------------------------------------------------
+// Saved Camera Configs + Live RTSP / HTTP / Webcam Streaming
+// ---------------------------------------------------------------------
+
+function normalizeLiveUrl(sourceType, rawUrl) {
+  const kind = String(sourceType || 'RTSP').toUpperCase();
+  const url = String(rawUrl || '').trim();
+  if (kind === 'WEBCAM') {
+    const idx = url.replace(/^webcam:/i, '').trim() || '0';
+    if (!/^\d+$/.test(idx)) {
+      throw ApiError.badRequest('Webcam device index must be a non-negative integer (e.g. 0)');
+    }
+    return idx;
+  }
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw ApiError.badRequest('Enter a valid RTSP or HTTP camera stream URL (e.g. rtsp://192.168.1.50:554/stream1)');
+  }
+  if (!['rtsp:', 'rtsps:', 'http:', 'https:'].includes(parsed.protocol)) {
+    throw ApiError.badRequest('Stream URL must start with rtsp://, rtsps://, http://, or https://');
+  }
+  return url;
+}
+
+async function listCameras() {
+  const rows = await prisma.cameraSource.findMany({
+    orderBy: { createdAt: 'desc' },
+  });
+  return rows.map(sanitizeCamera);
+}
+
+async function createCamera(data, actorId = null) {
+  const sourceType = (data.sourceType || 'RTSP').toUpperCase();
+  const normalizedUrl = normalizeLiveUrl(sourceType, data.streamUrl);
+  const created = await prisma.cameraSource.create({
+    data: {
+      name: data.name.trim(),
+      sourceType,
+      streamUrl: redactStreamUrl(normalizedUrl),
+      cameraLocation: data.cameraLocation?.trim() || null,
+      username: data.username?.trim() || null,
+      passwordEncrypted: encryptSecret(data.password),
+      frameSkip: data.frameSkip ?? 5,
+      storeRawVideo: Boolean(data.storeRawVideo),
+      zonesConfig: data.zonesConfig || undefined,
+      lineConfig: data.lineConfig || undefined,
+      isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
+      createdById: actorId,
+    },
+  });
+  return sanitizeCamera(created);
+}
+
+async function updateCamera(cameraId, data) {
+  const existing = await prisma.cameraSource.findUnique({ where: { id: cameraId } });
+  if (!existing) throw ApiError.notFound('Camera configuration not found');
+
+  const nextSourceType = (data.sourceType || existing.sourceType).toUpperCase();
+  const nextUrl =
+    data.streamUrl !== undefined ? redactStreamUrl(normalizeLiveUrl(nextSourceType, data.streamUrl)) : existing.streamUrl;
+
+  let nextPasswordEncrypted = existing.passwordEncrypted;
+  if (data.clearPassword) {
+    nextPasswordEncrypted = null;
+  } else if (data.password !== undefined && data.password !== '') {
+    nextPasswordEncrypted = encryptSecret(data.password);
+  }
+
+  const updated = await prisma.cameraSource.update({
+    where: { id: cameraId },
+    data: {
+      ...(data.name !== undefined ? { name: data.name.trim() } : {}),
+      sourceType: nextSourceType,
+      streamUrl: nextUrl,
+      ...(data.cameraLocation !== undefined ? { cameraLocation: data.cameraLocation?.trim() || null } : {}),
+      ...(data.username !== undefined ? { username: data.username?.trim() || null } : {}),
+      passwordEncrypted: nextPasswordEncrypted,
+      ...(data.frameSkip !== undefined ? { frameSkip: data.frameSkip } : {}),
+      ...(data.storeRawVideo !== undefined ? { storeRawVideo: Boolean(data.storeRawVideo) } : {}),
+      ...(data.zonesConfig !== undefined ? { zonesConfig: data.zonesConfig } : {}),
+      ...(data.lineConfig !== undefined ? { lineConfig: data.lineConfig } : {}),
+      ...(data.isActive !== undefined ? { isActive: Boolean(data.isActive) } : {}),
+    },
+  });
+  return sanitizeCamera(updated);
+}
+
+async function deleteCamera(cameraId) {
+  const existing = await prisma.cameraSource.findUnique({ where: { id: cameraId } });
+  if (!existing) throw ApiError.notFound('Camera configuration not found');
+  await prisma.cameraSource.delete({ where: { id: cameraId } });
+  return true;
+}
+
+async function resolveStreamCredentials(payload = {}) {
+  let camera = null;
+  if (payload.cameraId) {
+    camera = await prisma.cameraSource.findUnique({ where: { id: payload.cameraId } });
+    if (!camera) throw ApiError.notFound('Camera configuration not found');
+  }
+
+  const sourceType = (payload.sourceType || camera?.sourceType || 'RTSP').toUpperCase();
+  const rawUrl = payload.streamUrl || camera?.streamUrl;
+  if (!rawUrl && sourceType !== 'WEBCAM') {
+    throw ApiError.badRequest('Stream URL or saved camera is required');
+  }
+  const streamUrl = normalizeLiveUrl(sourceType, rawUrl || '0');
+  const username = payload.username !== undefined ? payload.username : camera?.username || null;
+  const password =
+    payload.password !== undefined && payload.password !== ''
+      ? payload.password
+      : camera?.passwordEncrypted
+      ? decryptSecret(camera.passwordEncrypted)
+      : null;
+
+  return { camera, sourceType, streamUrl, username, password };
+}
+
+async function testCameraConnection(payload = {}) {
+  const { camera, sourceType, streamUrl, username, password } = await resolveStreamCredentials(payload);
+  let result;
+  try {
+    result = await cvClient.testStream({ sourceType, streamUrl, username, password });
+  } catch (err) {
+    result = {
+      ok: false,
+      reachable: false,
+      sourceType,
+      redactedUrl: redactStreamUrl(streamUrl),
+      message: err.message || 'CV service unreachable while testing camera connection',
+      metadata: null,
+    };
+  }
+
+  if (camera) {
+    await prisma.cameraSource
+      .update({
+        where: { id: camera.id },
+        data: {
+          lastTestedAt: new Date(),
+          lastTestStatus: result.ok ? 'SUCCESS' : 'FAILED',
+          lastTestMessage: String(result.message || '').slice(0, 500),
+        },
+      })
+      .catch(() => {});
+  }
+
+  return result;
+}
+
+async function startLiveStream(payload = {}) {
+  const { camera, sourceType, streamUrl, username, password } = await resolveStreamCredentials(payload);
+  const frameSkip = payload.frameSkip ?? camera?.frameSkip ?? 5;
+  const storeRawVideo = payload.storeRawVideo !== undefined ? Boolean(payload.storeRawVideo) : Boolean(camera?.storeRawVideo);
+  const zones = payload.zones || camera?.zonesConfig || undefined;
+  const lineConfig = payload.lineConfig || camera?.lineConfig || undefined;
+
+  const stream = await cvClient.startStream({
+    source: streamUrl,
+    sourceType,
+    username,
+    password,
+    frameSkip,
+    maxFrames: payload.maxFrames || 120,
+    zones,
+    lineConfig,
+    storeRawVideo,
+  });
+
+  const existingVideo = stream?.jobId
+    ? await prisma.video.findFirst({ where: { cvJobId: stream.jobId } })
+    : null;
+
+  let video = existingVideo;
+  if (!video && stream?.jobId) {
+    const label =
+      payload.title?.trim() ||
+      camera?.name ||
+      (sourceType === 'WEBCAM' ? `Webcam #${streamUrl}` : `Live CCTV (${redactStreamUrl(streamUrl)})`);
+    video = await repository.create({
+      title: label,
+      sourceUrl: redactStreamUrl(streamUrl),
+      sourceType,
+      cameraId: camera?.id || null,
+      cameraLocation: payload.cameraLocation || camera?.cameraLocation || null,
+      recordedAt: new Date(),
+      status: 'PROCESSING',
+      cvJobId: stream.jobId,
+      processingStage: 'analyzing_live_stream',
+      progress: 10,
+      zonesConfig: zones || undefined,
+      lineConfig: lineConfig || undefined,
+    });
+  }
+
+  return { stream, video };
+}
+
+async function stopLiveStream() {
+  const stream = await cvClient.stopStream();
+  let video = null;
+  if (stream?.jobId) {
+    const found = await prisma.video.findFirst({ where: { cvJobId: stream.jobId } });
+    if (found) {
+      video = await refreshStatus(found.id).catch(() => found);
+    }
+  }
+  return { stream, video };
+}
+
+async function getLiveStreamStatus() {
+  let stream;
+  try {
+    stream = await cvClient.getStreamStatus();
+  } catch (err) {
+    return {
+      enabled: false,
+      running: false,
+      lastError: err.message || 'CV service unavailable',
+      unavailable: true,
+    };
+  }
+  if (!stream?.running && stream?.jobId) {
+    const found = await prisma.video.findFirst({ where: { cvJobId: stream.jobId, status: 'PROCESSING' } });
+    if (found) {
+      await refreshStatus(found.id).catch(() => {});
+    }
+  }
+  return stream;
+}
+
+async function analyzeWebcamCapture(payload = {}) {
+  const job = await cvClient.analyzeFramesBatch({
+    frames: payload.frames,
+    intervalSeconds: payload.intervalSeconds || 1.0,
+    zones: payload.zones || undefined,
+    lineConfig: payload.lineConfig || undefined,
+  });
+
+  const record = await repository.create({
+    title: payload.title?.trim() || `Webcam Capture (${new Date().toLocaleTimeString()})`,
+    sourceUrl: `cv-service://${job.jobId}`,
+    sourceType: 'WEBCAM',
+    cameraLocation: payload.cameraLocation || 'Browser Webcam',
+    recordedAt: new Date(),
+    status: job.status || 'PROCESSED',
+    cvJobId: job.jobId,
+    originalFileName: job.originalFileName,
+    fileSizeMb: 0,
+    processingStage: job.stage || 'completed',
+    progress: 100,
+    framesExtracted: job.frames?.framesExtracted ?? payload.frames.length,
+    zonesConfig: payload.zones || undefined,
+    lineConfig: payload.lineConfig || undefined,
+    ...metadataToVideoFields(job),
+  });
+
+  await syncAnalytics(record.id).catch((err) => {
+    logger.warn(`[videos.service] syncAnalytics failed for webcam capture ${record.id}: ${err.message}`);
+  });
+
+  return repository.findById(record.id);
+}
+
 module.exports = Object.assign(videoService, {
   upload,
   refreshStatus,
@@ -434,4 +702,13 @@ module.exports = Object.assign(videoService, {
   recoverAndSyncProcessingVideos,
   startVideoSyncSweeper,
   stopVideoSyncSweeper,
+  listCameras,
+  createCamera,
+  updateCamera,
+  deleteCamera,
+  testCameraConnection,
+  startLiveStream,
+  stopLiveStream,
+  getLiveStreamStatus,
+  analyzeWebcamCapture,
 });

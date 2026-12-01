@@ -21,9 +21,30 @@ from app.services.video_processor import video_processor_service
 router = APIRouter(dependencies=[Depends(require_internal_api_key)])
 
 
+class StreamTestRequest(BaseModel):
+    sourceType: str | None = "RTSP"
+    streamUrl: str
+    username: str | None = None
+    password: str | None = None
+
+
 class StreamStartRequest(BaseModel):
     source: str | None = None
+    sourceType: str | None = None
+    username: str | None = None
+    password: str | None = None
+    frameSkip: int | None = None
     maxFrames: int | None = None
+    zones: dict | None = None
+    lineConfig: dict | None = None
+    storeRawVideo: bool = False
+
+
+class BrowserFramesRequest(BaseModel):
+    frames: list[str]
+    intervalSeconds: float = 1.0
+    zones: dict | None = None
+    lineConfig: dict | None = None
 
 
 @router.post("/upload", status_code=status.HTTP_202_ACCEPTED)
@@ -86,6 +107,23 @@ def yolo_status():
     return {"success": True, "statusCode": 200, "message": "YOLO environment status", "data": result}
 
 
+@router.post("/stream/test")
+def stream_test(payload: StreamTestRequest):
+    # Plain `def` runs in FastAPI threadpool so OpenCV VideoCapture timeouts don't block the event loop.
+    result = live_stream.test_stream_connection(
+        source_type=payload.sourceType,
+        stream_url=payload.streamUrl,
+        username=payload.username,
+        password=payload.password,
+    )
+    return {
+        "success": True,
+        "statusCode": 200,
+        "message": result.get("message") or "Connection test finished",
+        "data": result,
+    }
+
+
 @router.get("/stream/status")
 async def stream_status():
     return {
@@ -99,7 +137,17 @@ async def stream_status():
 @router.post("/stream/start")
 async def stream_start(payload: StreamStartRequest | None = None):
     req = payload or StreamStartRequest()
-    status_data = live_stream.start_stream(source=req.source, max_frames=req.maxFrames)
+    status_data = live_stream.start_stream(
+        source=req.source,
+        source_type=req.sourceType,
+        username=req.username,
+        password=req.password,
+        frame_skip=req.frameSkip,
+        max_frames=req.maxFrames,
+        zones=req.zones,
+        line_config=req.lineConfig,
+        store_raw_video=req.storeRawVideo,
+    )
     return {
         "success": True,
         "statusCode": 200,
@@ -109,12 +157,28 @@ async def stream_start(payload: StreamStartRequest | None = None):
 
 
 @router.post("/stream/stop")
-async def stream_stop():
+def stream_stop():
     status_data = live_stream.stop_stream()
     return {
         "success": True,
         "statusCode": 200,
         "message": "Live stream worker stopped",
         "data": status_data,
+    }
+
+
+@router.post("/stream/analyze-frames")
+def stream_analyze_frames(payload: BrowserFramesRequest):
+    job = live_stream.analyze_browser_frames(
+        frames_b64=payload.frames,
+        interval_seconds=payload.intervalSeconds,
+        zones=payload.zones,
+        line_config=payload.lineConfig,
+    )
+    return {
+        "success": True,
+        "statusCode": 201,
+        "message": "Webcam frames analyzed successfully",
+        "data": job,
     }
 

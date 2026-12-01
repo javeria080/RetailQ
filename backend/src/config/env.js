@@ -31,6 +31,8 @@ const KNOWN_PLACEHOLDER_SECRETS = Object.freeze([
   'change_this_access_secret_in_production',
   'change_this_refresh_secret_in_production',
   'change_this_cookie_secret_in_production',
+  'change_this_camera_encryption_key_in_production',
+  'dev_camera_encryption_key',
 ]);
 
 /**
@@ -51,6 +53,14 @@ function assertProductionSecrets(config) {
       return unset || value === devDefault || KNOWN_PLACEHOLDER_SECRETS.includes(value);
     })
     .map(([key]) => key);
+
+  const camKey = config.CAMERA_ENCRYPTION_KEY;
+  if (camKey !== undefined && String(camKey).trim() !== '' && KNOWN_PLACEHOLDER_SECRETS.includes(camKey)) {
+    offenders.push('CAMERA_ENCRYPTION_KEY');
+  } else if (!camKey || String(camKey).trim() === '') {
+    // eslint-disable-next-line no-console
+    console.warn('[config] CAMERA_ENCRYPTION_KEY is not set; falling back to COOKIE_SECRET for camera password encryption.');
+  }
 
   if (offenders.length) {
     throw new Error(
@@ -106,9 +116,16 @@ const env = {
   CV_SERVICE_BASE_URL: required('CV_SERVICE_BASE_URL', 'http://localhost:8002'),
   CV_SERVICE_API_KEY: required('CV_SERVICE_API_KEY', ''),
 
-  // Where generated report files (xlsx/csv) are written. Defaults to
-  // backend/storage/reports; point it at a persistent volume in production.
+  // Encryption key for saved CCTV camera passwords (AES-256-GCM)
+  CAMERA_ENCRYPTION_KEY: required('CAMERA_ENCRYPTION_KEY', ''),
+
+  // Where generated/uploaded report files and product images are written.
+  // Point both at a persistent volume (e.g. /data/reports, /data/product-images) in production.
   REPORTS_STORAGE_DIR: required('REPORTS_STORAGE_DIR', path.resolve(__dirname, '../../storage/reports')),
+  PRODUCT_IMAGES_STORAGE_DIR: required(
+    'PRODUCT_IMAGES_STORAGE_DIR',
+    path.resolve(__dirname, '../../storage/product-images')
+  ),
 
   // Import Center crash recovery: an import still PENDING/PROCESSING after
   // this many minutes (and not running in this process) is marked FAILED.

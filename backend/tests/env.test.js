@@ -40,6 +40,15 @@ describe('assertProductionSecrets', () => {
     expect(() => assertProductionSecrets(config)).toThrow('JWT_REFRESH_SECRET');
   });
 
+  it('throws when CAMERA_ENCRYPTION_KEY uses a placeholder value in production', () => {
+    const config = {
+      NODE_ENV: 'production',
+      ...STRONG,
+      CAMERA_ENCRYPTION_KEY: 'change_this_camera_encryption_key_in_production',
+    };
+    expect(() => assertProductionSecrets(config)).toThrow('CAMERA_ENCRYPTION_KEY');
+  });
+
   it('lists only the offending variables', () => {
     const config = { NODE_ENV: 'production', ...STRONG, JWT_ACCESS_SECRET: 'dev_access_secret' };
     let message = '';

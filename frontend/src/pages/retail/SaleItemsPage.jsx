@@ -28,6 +28,16 @@ function SaleItemsPage() {
       { key: 'subtotal', label: 'Subtotal', sortable: true, render: (row) => formatCurrency(row.subtotal) },
       { key: 'createdAt', label: 'Date', render: (row) => formatDateTime(row.createdAt) },
     ],
+    exportColumns: [
+      { key: 'sale', label: 'Invoice #', exportValue: (row) => row.sale?.invoiceNumber || '—' },
+      { key: 'sku', label: 'SKU', exportValue: (row) => row.product?.sku || '' },
+      { key: 'product', label: 'Product', exportValue: (row) => row.product?.name || '—' },
+      { key: 'quantity', label: 'Qty' },
+      { key: 'unitPrice', label: 'Unit Price', exportValue: (row) => Number(row.unitPrice ?? 0) },
+      { key: 'discount', label: 'Discount', exportValue: (row) => Number(row.discount ?? 0) },
+      { key: 'subtotal', label: 'Subtotal', exportValue: (row) => Number(row.subtotal ?? 0) },
+      { key: 'createdAt', label: 'Date', exportValue: (row) => formatDateTime(row.createdAt) },
+    ],
     formFields: [
       { name: 'saleId', label: 'Sale ID', type: 'text', required: true, fullWidth: true, helperText: 'UUID of the parent sale' },
       {
