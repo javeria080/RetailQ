@@ -10,7 +10,16 @@ const asyncHandler = require('./asyncHandler');
 const ApiResponse = require('./ApiResponse');
 const { HTTP_STATUS } = require('../config/constants');
 
-function buildCrudController(service, { entityName = 'Record' } = {}) {
+function buildCrudController(
+  service,
+  {
+    entityName = 'Record',
+    passActorId = false,
+    onAfterCreate = null,
+    onAfterUpdate = null,
+    onAfterDelete = null,
+  } = {}
+) {
   const list = asyncHandler(async (req, res) => {
     const { data, meta } = await service.list(req.query);
     return res
@@ -26,21 +35,46 @@ function buildCrudController(service, { entityName = 'Record' } = {}) {
   });
 
   const create = asyncHandler(async (req, res) => {
-    const record = await service.create(req.body);
+    const record = passActorId
+      ? await service.create(req.body, req.user?.id || null)
+      : await service.create(req.body);
+    if (typeof onAfterCreate === 'function') {
+      await onAfterCreate(record, req);
+    }
     return res
       .status(HTTP_STATUS.CREATED)
       .json(new ApiResponse(HTTP_STATUS.CREATED, record, `${entityName} created successfully`));
   });
 
   const update = asyncHandler(async (req, res) => {
-    const record = await service.update(req.params.id, req.body);
+    const record = passActorId
+      ? await service.update(req.params.id, req.body, req.user?.id || null)
+      : await service.update(req.params.id, req.body);
+    if (typeof onAfterUpdate === 'function') {
+      await onAfterUpdate(record, req);
+    }
     return res
       .status(HTTP_STATUS.OK)
       .json(new ApiResponse(HTTP_STATUS.OK, record, `${entityName} updated successfully`));
   });
 
   const remove = asyncHandler(async (req, res) => {
-    await service.remove(req.params.id);
+    let existingBefore = null;
+    if (typeof onAfterDelete === 'function' && typeof service.getById === 'function') {
+      try {
+        existingBefore = await service.getById(req.params.id);
+      } catch {
+        existingBefore = null;
+      }
+    }
+    if (passActorId) {
+      await service.remove(req.params.id, req.user?.id || null);
+    } else {
+      await service.remove(req.params.id);
+    }
+    if (typeof onAfterDelete === 'function') {
+      await onAfterDelete(req.params.id, existingBefore, req);
+    }
     return res
       .status(HTTP_STATUS.OK)
       .json(new ApiResponse(HTTP_STATUS.OK, null, `${entityName} deleted successfully`));

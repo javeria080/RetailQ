@@ -10,10 +10,58 @@ const asyncHandler = require('../../common/asyncHandler');
 const ApiResponse = require('../../common/ApiResponse');
 const ApiError = require('../../common/ApiError');
 const env = require('../../config/env');
-const { HTTP_STATUS } = require('../../config/constants');
+const { HTTP_STATUS, ROLES } = require('../../config/constants');
+const { emitRetailEvent } = require('../notifications/event-notifications.helper');
 const service = require('./products.service');
 
-const crud = buildCrudController(service, { entityName: 'Product' });
+const crud = buildCrudController(service, {
+  entityName: 'Product',
+  onAfterCreate: async (record, req) => {
+    await emitRetailEvent({
+      actor: req.user,
+      action: 'PRODUCT_CREATED',
+      entity: 'Product',
+      entityId: record?.id,
+      title: `Product added: ${record?.name}`,
+      message: `${req.user?.fullName || 'User'} added product "${record?.name}" (${record?.sku}).`,
+      type: 'SUCCESS',
+      link: '/products',
+      roles: [ROLES.ADMIN, ROLES.MANAGER],
+      newValues: { name: record?.name, sku: record?.sku, unitPrice: record?.unitPrice },
+      ipAddress: req.ip,
+    });
+  },
+  onAfterUpdate: async (record, req) => {
+    await emitRetailEvent({
+      actor: req.user,
+      action: 'PRODUCT_UPDATED',
+      entity: 'Product',
+      entityId: record?.id,
+      title: `Product updated: ${record?.name}`,
+      message: `${req.user?.fullName || 'User'} updated product "${record?.name}" (${record?.sku}).`,
+      type: 'INFO',
+      link: '/products',
+      roles: [ROLES.ADMIN, ROLES.MANAGER],
+      newValues: { name: record?.name, sku: record?.sku, unitPrice: record?.unitPrice },
+      ipAddress: req.ip,
+    });
+  },
+  onAfterDelete: async (id, existingBefore, req) => {
+    const label = existingBefore?.name ? `${existingBefore.name} (${existingBefore.sku})` : id;
+    await emitRetailEvent({
+      actor: req.user,
+      action: 'PRODUCT_DELETED',
+      entity: 'Product',
+      entityId: id,
+      title: `Product removed: ${existingBefore?.name || 'Product'}`,
+      message: `${req.user?.fullName || 'User'} deleted product ${label}.`,
+      type: 'WARNING',
+      link: '/products',
+      roles: [ROLES.ADMIN, ROLES.MANAGER],
+      ipAddress: req.ip,
+    });
+  },
+});
 
 const IMAGE_MIME = {
   '.png': 'image/png',

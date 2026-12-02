@@ -2,8 +2,14 @@
  * RETAILQ - Report Validation Schemas (Zod)
  */
 const { z } = require('zod');
+const { optionalNullableString, optionalTrimmedString } = require('../../common/utils/validation.util');
 
 const REPORT_TYPES = ['SALES_REPORT', 'INVENTORY_REPORT', 'FINANCIAL_REPORT', 'ANALYTICS_REPORT', 'CUSTOM'];
+
+const optionalNullableDate = z.preprocess(
+  (v) => (v === '' ? null : v),
+  z.coerce.date().optional().nullable()
+);
 
 function isValidReportUrlOrPath(val) {
   if (val === null || val === undefined || val === '') return true;
@@ -16,52 +22,52 @@ function isValidReportUrlOrPath(val) {
   }
 }
 
-const fileUrlSchema = z
-  .string()
-  .max(500)
-  .refine(isValidReportUrlOrPath, { message: 'Must be a valid http(s) URL' })
-  .optional()
-  .nullable();
+const fileUrlSchema = optionalNullableString(
+  z
+    .string()
+    .max(500)
+    .refine(isValidReportUrlOrPath, { message: 'Must be a valid http(s) URL' })
+);
 
 const createReportSchema = {
   body: z.object({
-    title: z.string().min(2).max(200),
+    title: z.string().trim().min(2, 'Title must be at least 2 characters').max(200),
     type: z.enum(REPORT_TYPES),
-    generatedBy: z.string().uuid().optional(),
+    generatedBy: optionalTrimmedString(z.string().uuid()),
     fileUrl: fileUrlSchema,
-    periodStart: z.coerce.date().optional().nullable(),
-    periodEnd: z.coerce.date().optional().nullable(),
+    periodStart: optionalNullableDate,
+    periodEnd: optionalNullableDate,
   }),
 };
 
 const updateReportSchema = {
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    title: z.string().min(2).max(200).optional(),
+    title: z.string().trim().min(2, 'Title must be at least 2 characters').max(200).optional(),
     type: z.enum(REPORT_TYPES).optional(),
-    generatedBy: z.string().uuid().optional(),
+    generatedBy: optionalTrimmedString(z.string().uuid()),
     fileUrl: fileUrlSchema,
-    periodStart: z.coerce.date().optional().nullable(),
-    periodEnd: z.coerce.date().optional().nullable(),
+    periodStart: optionalNullableDate,
+    periodEnd: optionalNullableDate,
   }),
 };
 
 const uploadReportSchema = {
   body: z.object({
-    title: z.string().trim().min(2).max(200).optional(),
+    title: optionalTrimmedString(z.string().min(2).max(200)),
     type: z.enum(REPORT_TYPES).default('CUSTOM'),
-    periodStart: z.string().optional().nullable(),
-    periodEnd: z.string().optional().nullable(),
+    periodStart: optionalNullableString(z.string()),
+    periodEnd: optionalNullableString(z.string()),
   }),
 };
 
 const attachReportFileSchema = {
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    title: z.string().trim().min(2).max(200).optional(),
+    title: optionalTrimmedString(z.string().min(2).max(200)),
     type: z.enum(REPORT_TYPES).optional(),
-    periodStart: z.string().optional().nullable(),
-    periodEnd: z.string().optional().nullable(),
+    periodStart: optionalNullableString(z.string()),
+    periodEnd: optionalNullableString(z.string()),
   }),
 };
 
@@ -71,10 +77,10 @@ const generateReportSchema = {
   body: z
     .object({
       type: z.enum(['SALES_REPORT', 'INVENTORY_REPORT', 'FINANCIAL_REPORT', 'ANALYTICS_REPORT']),
-      title: z.string().min(2).max(200).optional(),
+      title: optionalTrimmedString(z.string().min(2).max(200)),
       format: z.enum(['xlsx', 'csv', 'pdf']).optional(),
-      periodStart: z.coerce.date().optional().nullable(),
-      periodEnd: z.coerce.date().optional().nullable(),
+      periodStart: optionalNullableDate,
+      periodEnd: optionalNullableDate,
     })
     .refine((v) => !v.periodStart || !v.periodEnd || v.periodStart <= v.periodEnd, {
       message: 'Period start must be on or before period end',

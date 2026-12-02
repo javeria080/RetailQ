@@ -5,20 +5,21 @@ const { z } = require('zod');
 
 const createSaleItemSchema = {
   body: z.object({
-    saleId: z.string().uuid(),
-    productId: z.string().uuid(),
-    quantity: z.coerce.number().int().positive(),
-    unitPrice: z.coerce.number().nonnegative(),
-    discount: z.coerce.number().nonnegative().optional(),
+    saleId: z.string().uuid('Please select a valid sale'),
+    productId: z.string().uuid('Please select a valid product'),
+    quantity: z.coerce.number().int().positive('Quantity must be at least 1'),
+    unitPrice: z.coerce.number().nonnegative('Unit price cannot be negative').optional(),
+    discount: z.coerce.number().nonnegative('Discount cannot be negative').optional(),
   }),
 };
 
 const updateSaleItemSchema = {
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    quantity: z.coerce.number().int().positive().optional(),
-    unitPrice: z.coerce.number().nonnegative().optional(),
-    discount: z.coerce.number().nonnegative().optional(),
+    productId: z.string().uuid('Please select a valid product').optional(),
+    quantity: z.coerce.number().int().positive('Quantity must be at least 1').optional(),
+    unitPrice: z.coerce.number().nonnegative('Unit price cannot be negative').optional(),
+    discount: z.coerce.number().nonnegative('Discount cannot be negative').optional(),
   }),
 };
 
@@ -35,6 +36,12 @@ const listSaleItemQuerySchema = {
     sortOrder: z.enum(['asc', 'desc']).optional(),
     saleId: z.string().uuid().optional(),
     productId: z.string().uuid().optional(),
+    categoryId: z.string().uuid().optional(),
+    paymentMethod: z.enum(['CASH', 'CARD', 'MOBILE_WALLET', 'BANK_TRANSFER']).optional(),
+    customerType: z.enum(['walkin', 'registered']).optional(),
+    saleStatus: z.enum(['COMPLETED', 'REFUNDED', 'VOIDED', 'PENDING']).optional(),
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
   }),
 };
 

@@ -38,6 +38,15 @@ const config = {
     { name: 'address', label: 'Address', type: 'textarea', fullWidth: true },
     { name: 'isActive', label: 'Active', type: 'checkbox' },
   ],
+  beforeSubmit: (values) => ({
+    ...values,
+    name: typeof values.name === 'string' ? values.name.trim() : values.name,
+    contactPerson:
+      typeof values.contactPerson === 'string' && values.contactPerson.trim() ? values.contactPerson.trim() : null,
+    email: typeof values.email === 'string' && values.email.trim() ? values.email.trim() : null,
+    phone: typeof values.phone === 'string' && values.phone.trim() ? values.phone.trim() : null,
+    address: typeof values.address === 'string' && values.address.trim() ? values.address.trim() : null,
+  }),
 };
 
 function SuppliersPage() {

@@ -12,7 +12,7 @@
  *
  * columns = [{ key, label, sortable?, render?(row) }]
  */
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   Table,
   TableHead,
@@ -29,9 +29,13 @@ import {
   LinearProgress,
   Alert,
   Button,
+  Collapse,
+  IconButton,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
+import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 
 function DataTable({
@@ -54,10 +58,18 @@ function DataTable({
   actions,
   emptyLabel = 'No records found.',
   toolbarExtra,
+  renderExpandedRow = null,
 }) {
   const [searchInput, setSearchInput] = useState(search || '');
   const debouncedSearch = useDebouncedValue(searchInput);
   const lastReported = useRef(search || '');
+  const [expandedIds, setExpandedIds] = useState({});
+  const hasExpand = typeof renderExpandedRow === 'function';
+  const colSpanCount = columns.length + (actions ? 1 : 0) + (hasExpand ? 1 : 0);
+
+  const toggleExpand = (id) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   // Report the query to the parent once typing pauses (skip if unchanged).
   useEffect(() => {
@@ -121,6 +133,9 @@ function DataTable({
         <Table size="small">
           <TableHead>
             <TableRow className="bg-primary-50/50 dark:bg-slate-700/30">
+              {hasExpand && (
+                <TableCell sx={{ width: 42 }} className="!border-gray-100 dark:!border-slate-700" aria-label="Expand row" />
+              )}
               {columns.map((col) => (
                 <TableCell
                   key={col.key}
@@ -150,6 +165,11 @@ function DataTable({
             {loading && rows.length === 0 ? (
               Array.from({ length: 5 }).map((_, idx) => (
                 <TableRow key={`skeleton-${idx}`}>
+                  {hasExpand && (
+                    <TableCell className="!border-gray-100 dark:!border-slate-700">
+                      <Skeleton variant="circular" width={24} height={24} />
+                    </TableCell>
+                  )}
                   {columns.map((col) => (
                     <TableCell key={col.key} className="!border-gray-100 dark:!border-slate-700">
                       <Skeleton variant="text" height={24} />
@@ -164,7 +184,7 @@ function DataTable({
               ))
             ) : error ? (
               <TableRow>
-                <TableCell colSpan={columns.length + (actions ? 1 : 0)} className="!py-6 !border-gray-100 dark:!border-slate-700">
+                <TableCell colSpan={colSpanCount} className="!py-6 !border-gray-100 dark:!border-slate-700">
                   <Alert
                     severity="error"
                     action={
@@ -182,7 +202,7 @@ function DataTable({
             ) : rows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={columns.length + (actions ? 1 : 0)}
+                  colSpan={colSpanCount}
                   align="center"
                   className="!py-10 !text-gray-500 dark:!text-slate-400 !border-gray-100 dark:!border-slate-700"
                 >
@@ -190,20 +210,49 @@ function DataTable({
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => (
-                <TableRow key={row.id} hover className="dark:hover:!bg-slate-700/30">
-                  {columns.map((col) => (
-                    <TableCell key={col.key} className="!text-gray-700 dark:!text-slate-200 !border-gray-100 dark:!border-slate-700">
-                      {col.render ? col.render(row) : row[col.key]}
-                    </TableCell>
-                  ))}
-                  {actions && (
-                    <TableCell align="right" className="!border-gray-100 dark:!border-slate-700">
-                      <div className="flex justify-end gap-1">{actions(row)}</div>
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))
+              rows.map((row) => {
+                const isExpanded = hasExpand && !!expandedIds[row.id];
+                return (
+                  <Fragment key={row.id}>
+                    <TableRow hover className="dark:hover:!bg-slate-700/30">
+                      {hasExpand && (
+                        <TableCell className="!border-gray-100 dark:!border-slate-700" sx={{ width: 42, pr: 0 }}>
+                          <IconButton
+                            size="small"
+                            aria-label={isExpanded ? 'Collapse details' : 'Expand details'}
+                            onClick={() => toggleExpand(row.id)}
+                          >
+                            {isExpanded ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
+                          </IconButton>
+                        </TableCell>
+                      )}
+                      {columns.map((col) => (
+                        <TableCell key={col.key} className="!text-gray-700 dark:!text-slate-200 !border-gray-100 dark:!border-slate-700">
+                          {col.render ? col.render(row) : row[col.key]}
+                        </TableCell>
+                      ))}
+                      {actions && (
+                        <TableCell align="right" className="!border-gray-100 dark:!border-slate-700">
+                          <div className="flex justify-end gap-1">{actions(row)}</div>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                    {hasExpand && (
+                      <TableRow className="bg-gray-50/70 dark:bg-slate-900/40">
+                        <TableCell
+                          colSpan={colSpanCount}
+                          sx={{ py: 0, borderBottom: isExpanded ? undefined : 0 }}
+                          className="!border-gray-100 dark:!border-slate-700"
+                        >
+                          <Collapse in={isExpanded} timeout="auto" unmountOnExit>
+                            <div className="py-3 px-2">{renderExpandedRow(row)}</div>
+                          </Collapse>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                );
+              })
             )}
           </TableBody>
         </Table>

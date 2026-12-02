@@ -1,7 +1,8 @@
 /**
  * RETAILQ - Notifications Page
  */
-import { Chip } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
+import { Chip, Link } from '@mui/material';
 import ResourcePage from '../../components/common/ResourcePage.jsx';
 import { notificationsApi } from '../../api/retail.api';
 import useAuth from '../../hooks/useAuth';
@@ -12,7 +13,7 @@ function NotificationsPage() {
 
   const config = {
     title: 'Notifications',
-    description: 'System alerts for low stock, completed sales, reports, and more.',
+    description: 'System alerts for low stock, completed sales, reports, inventory, and live cameras.',
     resource: 'notifications',
     entityLabel: 'Notification',
     api: notificationsApi,
@@ -21,6 +22,7 @@ function NotificationsPage() {
     columns: [
       { key: 'title', label: 'Title', sortable: true },
       { key: 'message', label: 'Message' },
+      { key: 'actorName', label: 'Actor', render: (row) => row.actorName || 'System' },
       {
         key: 'type',
         label: 'Type',
@@ -30,6 +32,18 @@ function NotificationsPage() {
         key: 'isRead',
         label: 'Status',
         render: (row) => <Chip size="small" label={row.isRead ? 'Read' : 'Unread'} color={row.isRead ? 'default' : 'warning'} />,
+      },
+      {
+        key: 'link',
+        label: 'Link',
+        render: (row) =>
+          row.link ? (
+            <Link component={RouterLink} to={row.link} underline="hover" className="text-xs font-medium">
+              Open
+            </Link>
+          ) : (
+            '—'
+          ),
       },
       { key: 'createdAt', label: 'Received', sortable: true, render: (row) => formatDateTime(row.createdAt) },
     ],

@@ -10,6 +10,7 @@
 import axios from 'axios';
 import ENV from '../config/env';
 import { getAccessToken, setAccessToken, clearAccessToken } from './tokenStore';
+import { emitDataChanged } from '../utils/appEvents';
 
 const axiosClient = axios.create({
   baseURL: ENV.API_BASE_URL,
@@ -64,8 +65,20 @@ axiosClient.interceptors.request.use((config) => {
 // access token" - refreshing and retrying would be wrong (and pointless).
 const NO_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh-token', '/auth/forgot-password', '/auth/reset-password'];
 
+const SKIP_EVENT_PATHS = ['/auth/refresh-token', '/auth/login', '/auth/logout', '/chat-assistant'];
+
 axiosClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = String(response?.config?.method || 'get').toLowerCase();
+    const url = String(response?.config?.url || '');
+    if (
+      ['post', 'put', 'patch', 'delete'].includes(method) &&
+      !SKIP_EVENT_PATHS.some((path) => url.includes(path))
+    ) {
+      emitDataChanged({ method, url });
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
     const skipRefresh = !originalRequest || NO_REFRESH_PATHS.some((path) => originalRequest.url?.includes(path));

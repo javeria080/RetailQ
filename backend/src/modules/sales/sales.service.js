@@ -13,6 +13,7 @@ const { buildFilterWhere, buildOrderBy, combineWhere } = require('../../common/u
 const saleRepository = require('./sales.repository');
 const { prisma } = require('../../config/db');
 const inventoryAlerts = require('../inventory/inventory.alerts');
+const { hydrateSalesWithCashier } = require('./transaction.serializer');
 
 const FILTERABLE_FIELDS = ['status', 'paymentMethod', 'customerId', 'userId'];
 const SORTABLE_FIELDS = ['createdAt', 'saleDate', 'grandTotal', 'invoiceNumber'];
@@ -89,6 +90,11 @@ class SaleService {
   async list(query, user = null) {
     const { page, limit, skip, take } = getPagination(query);
     const filters = buildFilterWhere(query, FILTERABLE_FIELDS);
+    if (query.customerType === 'walkin') {
+      filters.customerId = null;
+    } else if (query.customerType === 'registered') {
+      filters.customerId = { not: null };
+    }
     if (user?.role === 'CASHIER') {
       filters.userId = user.id;
     }
@@ -128,7 +134,7 @@ class SaleService {
       saleRepository.count(where),
     ]);
 
-    return { data: sales, meta: buildPaginationMeta(total, page, limit) };
+    return { data: await hydrateSalesWithCashier(sales), meta: buildPaginationMeta(total, page, limit) };
   }
 
   async getById(id, user = null) {
@@ -137,7 +143,7 @@ class SaleService {
     if (user?.role === 'CASHIER' && sale.userId !== user.id) {
       throw ApiError.forbidden('Cashiers can only view their own sales');
     }
-    return sale;
+    return hydrateSalesWithCashier(sale);
   }
 
   /**
@@ -282,11 +288,11 @@ class SaleService {
       await inventoryAlerts.notifyLowStockCrossings(lowStockMovements);
     }
 
-    return sale;
+    return hydrateSalesWithCashier(sale);
   }
 
   /**
-   * Only non-financial fields (paymentMethod, notes) may be patched directly.
+   * Only non-financial fields (customerId, paymentMethod, notes) may be patched directly.
    * Status changes with inventory reversal MUST go through void()/refund().
    */
   async update(id, data, user = null) {
@@ -296,13 +302,20 @@ class SaleService {
       throw ApiError.forbidden('Cashiers can only update their own sales');
     }
 
-    const { paymentMethod, notes } = data;
+    const patch = {};
+    if (data.paymentMethod !== undefined) patch.paymentMethod = data.paymentMethod;
+    if (data.notes !== undefined) patch.notes = data.notes;
+    if (data.customerId !== undefined) patch.customerId = data.customerId || null;
+
     const updated = await prisma.sale.update({
       where: { id },
-      data: { paymentMethod, notes },
-      include: { customer: true, items: { include: { product: true } } },
+      data: patch,
+      include: {
+        customer: true,
+        items: { include: { product: { include: { category: { select: { id: true, name: true } } } } } },
+      },
     });
-    return updated;
+    return hydrateSalesWithCashier(updated);
   }
 
   /** Voids a completed sale and restores the inventory it consumed. */

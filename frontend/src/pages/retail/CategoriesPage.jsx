@@ -55,6 +55,9 @@ function CategoriesPage() {
     ],
     beforeSubmit: (values) => ({
       ...values,
+      name: typeof values.name === 'string' ? values.name.trim() : values.name,
+      description:
+        typeof values.description === 'string' && values.description.trim() ? values.description.trim() : null,
       parentId: values.parentId || null,
     }),
   };

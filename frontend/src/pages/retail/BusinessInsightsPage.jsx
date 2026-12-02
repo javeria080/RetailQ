@@ -8,6 +8,7 @@ import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import ResourcePage from '../../components/common/ResourcePage.jsx';
 import { businessInsightsApi } from '../../api/retail.api';
 import { BUSINESS_INSIGHT_TYPE_OPTIONS, formatCurrency, formatDate } from '../../utils/retailConstants';
+import { subscribeDataChanged } from '../../utils/appEvents';
 
 function formatInsightMetric(row) {
   if (row.metricValue === null || row.metricValue === undefined || row.metricValue === '') return '—';
@@ -75,10 +76,14 @@ function BusinessInsightsPage() {
   const [highlights, setHighlights] = useState([]);
 
   useEffect(() => {
-    businessInsightsApi
-      .list({ limit: 6, sortBy: 'generatedAt', sortOrder: 'desc' })
-      .then((res) => setHighlights(res.data?.data || []))
-      .catch(() => {});
+    const loadHighlights = () => {
+      businessInsightsApi
+        .list({ limit: 6, sortBy: 'generatedAt', sortOrder: 'desc' })
+        .then((res) => setHighlights(res.data?.data || []))
+        .catch(() => {});
+    };
+    loadHighlights();
+    return subscribeDataChanged(loadHighlights, { ignoreUrls: ['/notifications'] });
   }, []);
 
   return (

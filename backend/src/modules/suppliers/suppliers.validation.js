@@ -2,14 +2,15 @@
  * RETAILQ - Supplier Validation Schemas (Zod)
  */
 const { z } = require('zod');
+const { optionalNullableString } = require('../../common/utils/validation.util');
 
 const createSupplierSchema = {
   body: z.object({
-    name: z.string().min(2).max(150),
-    contactPerson: z.string().max(150).optional().nullable(),
-    email: z.string().email().optional().nullable(),
-    phone: z.string().min(7).max(20).optional().nullable(),
-    address: z.string().max(500).optional().nullable(),
+    name: z.string().trim().min(2, 'Supplier name must be at least 2 characters').max(150),
+    contactPerson: optionalNullableString(z.string().max(150)),
+    email: optionalNullableString(z.string().email('Enter a valid email address')),
+    phone: optionalNullableString(z.string().min(7, 'Phone must be at least 7 characters').max(20)),
+    address: optionalNullableString(z.string().max(500)),
     isActive: z.boolean().optional(),
   }),
 };
@@ -17,11 +18,11 @@ const createSupplierSchema = {
 const updateSupplierSchema = {
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    name: z.string().min(2).max(150).optional(),
-    contactPerson: z.string().max(150).optional().nullable(),
-    email: z.string().email().optional().nullable(),
-    phone: z.string().min(7).max(20).optional().nullable(),
-    address: z.string().max(500).optional().nullable(),
+    name: z.string().trim().min(2, 'Supplier name must be at least 2 characters').max(150).optional(),
+    contactPerson: optionalNullableString(z.string().max(150)),
+    email: optionalNullableString(z.string().email('Enter a valid email address')),
+    phone: optionalNullableString(z.string().min(7, 'Phone must be at least 7 characters').max(20)),
+    address: optionalNullableString(z.string().max(500)),
     isActive: z.boolean().optional(),
   }),
 };

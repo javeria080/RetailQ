@@ -305,9 +305,9 @@ class DashboardService {
         orderBy: { date: 'desc' },
         select: { videoId: true, date: true, totalVisitors: true },
       }),
-      user?.role === 'ADMIN'
+      user?.role === 'ADMIN' || user?.role === 'MANAGER'
         ? prisma.auditLog.findMany({
-            take: 6,
+            take: 10,
             orderBy: { createdAt: 'desc' },
             select: {
               id: true,
@@ -407,6 +407,7 @@ class DashboardService {
       },
       inventory: inventoryStats,
       recentImports,
+      recentActivity: recentAuditLogs,
       recentSales: recentSales.map((s) => ({
         id: s.id,
         invoiceNumber: s.invoiceNumber,

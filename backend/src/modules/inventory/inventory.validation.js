@@ -2,27 +2,33 @@
  * RETAILQ - Inventory Validation Schemas (Zod)
  */
 const { z } = require('zod');
+const { optionalNullableString } = require('../../common/utils/validation.util');
+
+const optionalNullableDate = z.preprocess(
+  (v) => (v === '' ? null : v),
+  z.coerce.date().optional().nullable()
+);
 
 const createInventorySchema = {
   body: z.object({
-    productId: z.string().uuid(),
-    quantity: z.coerce.number().int().min(0).optional(),
-    reorderLevel: z.coerce.number().int().min(0).optional(),
-    reorderQuantity: z.coerce.number().int().min(0).optional(),
-    location: z.string().max(150).optional().nullable(),
-    lastRestockedAt: z.coerce.date().optional().nullable(),
+    productId: z.string().uuid('Please select a valid product'),
+    quantity: z.coerce.number().int().min(0, 'Quantity cannot be negative').optional(),
+    reorderLevel: z.coerce.number().int().min(0, 'Reorder level cannot be negative').optional(),
+    reorderQuantity: z.coerce.number().int().min(0, 'Reorder quantity cannot be negative').optional(),
+    location: optionalNullableString(z.string().max(150)),
+    lastRestockedAt: optionalNullableDate,
   }),
 };
 
 const updateInventorySchema = {
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    productId: z.string().uuid().optional(),
-    quantity: z.coerce.number().int().min(0).optional(),
-    reorderLevel: z.coerce.number().int().min(0).optional(),
-    reorderQuantity: z.coerce.number().int().min(0).optional(),
-    location: z.string().max(150).optional().nullable(),
-    lastRestockedAt: z.coerce.date().optional().nullable(),
+    productId: z.string().uuid('Please select a valid product').optional(),
+    quantity: z.coerce.number().int().min(0, 'Quantity cannot be negative').optional(),
+    reorderLevel: z.coerce.number().int().min(0, 'Reorder level cannot be negative').optional(),
+    reorderQuantity: z.coerce.number().int().min(0, 'Reorder quantity cannot be negative').optional(),
+    location: optionalNullableString(z.string().max(150)),
+    lastRestockedAt: optionalNullableDate,
   }),
 };
 

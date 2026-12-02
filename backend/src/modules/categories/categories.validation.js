@@ -2,12 +2,13 @@
  * RETAILQ - Category Validation Schemas (Zod)
  */
 const { z } = require('zod');
+const { optionalNullableString, optionalNullableUuid } = require('../../common/utils/validation.util');
 
 const createCategorySchema = {
   body: z.object({
-    name: z.string().min(2).max(150),
-    description: z.string().max(1000).optional().nullable(),
-    parentId: z.string().uuid().optional().nullable(),
+    name: z.string().trim().min(2, 'Category name must be at least 2 characters').max(150),
+    description: optionalNullableString(z.string().max(1000)),
+    parentId: optionalNullableUuid('Invalid parent category selection'),
     isActive: z.boolean().optional(),
   }),
 };
@@ -15,9 +16,9 @@ const createCategorySchema = {
 const updateCategorySchema = {
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    name: z.string().min(2).max(150).optional(),
-    description: z.string().max(1000).optional().nullable(),
-    parentId: z.string().uuid().optional().nullable(),
+    name: z.string().trim().min(2, 'Category name must be at least 2 characters').max(150).optional(),
+    description: optionalNullableString(z.string().max(1000)),
+    parentId: optionalNullableUuid('Invalid parent category selection'),
     isActive: z.boolean().optional(),
   }),
 };

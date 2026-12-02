@@ -19,14 +19,28 @@ class SaleRepository extends BaseRepository {
       skip,
       take,
       orderBy,
-      include: { customer: true, items: { include: { product: true } } },
+      include: {
+        customer: true,
+        items: {
+          include: {
+            product: { include: { category: { select: { id: true, name: true } } } },
+          },
+        },
+      },
     });
   }
 
   async findById(id) {
     return prisma.sale.findUnique({
       where: { id },
-      include: { customer: true, items: { include: { product: true } } },
+      include: {
+        customer: true,
+        items: {
+          include: {
+            product: { include: { category: { select: { id: true, name: true } } } },
+          },
+        },
+      },
     });
   }
 
@@ -61,7 +75,14 @@ class SaleRepository extends BaseRepository {
             })),
           },
         },
-        include: { customer: true, items: { include: { product: true } } },
+        include: {
+          customer: true,
+          items: {
+            include: {
+              product: { include: { category: { select: { id: true, name: true } } } },
+            },
+          },
+        },
       });
 
       // Same product on several lines -> one combined, guarded decrement.
@@ -149,7 +170,14 @@ class SaleRepository extends BaseRepository {
 
       const sale = await tx.sale.findUnique({
         where: { id },
-        include: { customer: true, items: { include: { product: true } } },
+        include: {
+          customer: true,
+          items: {
+            include: {
+              product: { include: { category: { select: { id: true, name: true } } } },
+            },
+          },
+        },
       });
 
       const restoredEntries = [];

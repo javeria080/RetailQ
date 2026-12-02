@@ -21,6 +21,7 @@ import DynamicForm from './DynamicForm.jsx';
 import ExportMenuButton from './ExportMenuButton.jsx';
 import useAuth from '../../hooks/useAuth';
 import { fetchAllPages } from '../../utils/fetchAllPages';
+import { subscribeDataChanged } from '../../utils/appEvents';
 
 /**
  * @param {object} config
@@ -73,6 +74,7 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
   // Only the most recent list request may update the table, so a slow
   // earlier response (e.g. for a half-typed search) can't overwrite newer rows.
   const latestRequest = useRef(0);
+  const submittingRef = useRef(false);
 
   const fetchRows = useCallback(async () => {
     latestRequest.current += 1;
@@ -107,6 +109,11 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
   }, [fetchRows, refreshTrigger]);
 
   useEffect(() => {
+    const ignoreUrls = config.resource === 'notifications' ? [] : ['/notifications'];
+    return subscribeDataChanged(() => fetchRows(), { ignoreUrls });
+  }, [fetchRows, config.resource]);
+
+  useEffect(() => {
     if (!config.pollIntervalMs) return undefined;
     const interval = setInterval(fetchRows, config.pollIntervalMs);
     return () => clearInterval(interval);
@@ -139,9 +146,17 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
 
   const handleFormChange = (name, value) => {
     setFormValues((prev) => ({ ...prev, [name]: value }));
+    setFormErrors((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
   };
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setFormErrors({});
     try {
@@ -166,6 +181,7 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
       }
       toast.error(err.response?.data?.message || `Failed to save ${entityLabel.toLowerCase()}`);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -290,6 +306,7 @@ function ResourcePage({ config, refreshTrigger = 0 }) {
           onCancel={() => setModalOpen(false)}
           loading={submitting}
           submitLabel={mode === 'create' ? 'Create' : 'Save Changes'}
+          getFormWarning={config.getFormWarning}
         />
       </Modal>
 

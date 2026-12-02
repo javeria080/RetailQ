@@ -97,6 +97,15 @@ inventoryService.update = async (id, data, actorId = null) => {
           reorderLevel: updated.reorderLevel,
         },
       ]);
+      if (typeof inventoryAlerts.notifyOverstockIfNeeded === 'function') {
+        await inventoryAlerts.notifyOverstockIfNeeded({
+          productId: updated.productId,
+          before: before.quantity,
+          after: updated.quantity,
+          reorderLevel: updated.reorderLevel,
+          reorderQuantity: updated.reorderQuantity,
+        });
+      }
     }
   }
 

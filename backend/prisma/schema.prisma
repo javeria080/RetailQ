@@ -488,15 +488,17 @@ model Forecast {
 }
 
 model Notification {
-  id      String           @id @default(uuid())
+  id        String           @id @default(uuid())
 
   // Recipient user. Plain FK to users.id — see module header note.
-  userId  String           @map("user_id")
+  userId    String           @map("user_id")
 
-  title   String
-  message String           @db.Text
-  type    NotificationType @default(INFO)
-  isRead  Boolean          @default(false) @map("is_read")
+  title     String
+  message   String           @db.Text
+  type      NotificationType @default(INFO)
+  link      String?          @db.VarChar(255)
+  actorName String?          @map("actor_name") @db.VarChar(150)
+  isRead    Boolean          @default(false) @map("is_read")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

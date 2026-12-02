@@ -18,6 +18,7 @@ const router = express.Router();
 router.use(authenticate, authorize(ROLES.ADMIN, ROLES.MANAGER, ROLES.CASHIER));
 
 router.get('/', checkPermission('sales:read'), validate(validation.listQuerySchema), controller.list);
+router.get('/transactions', checkPermission('sales:read'), validate(validation.listQuerySchema), controller.list);
 router.get('/:id', checkPermission('sales:read'), validate(validation.idParamSchema), controller.getOne);
 router.post('/', checkPermission('sales:create'), validate(validation.createSchema), controller.create);
 router.patch('/:id', checkPermission('sales:update'), validate(validation.updateSchema), controller.update);

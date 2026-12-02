@@ -59,6 +59,7 @@ async function sendLowStockNotification({ productId, quantity, reorderLevel }) {
       ? `${label} is out of stock (reorder level: ${reorderLevel}). Restock it as soon as possible.`
       : `${label} is down to ${quantity} unit(s), at or below its reorder level of ${reorderLevel}.`,
     type: outOfStock ? 'ALERT' : 'WARNING',
+    link: '/inventory',
   });
 }
 
@@ -102,6 +103,7 @@ async function sendBundledLowStockNotification(crossedMovements) {
     title,
     message,
     type: outCount > 0 ? 'ALERT' : 'WARNING',
+    link: '/inventory',
   });
   return entries.length;
 }
@@ -263,9 +265,32 @@ async function notifyNewForecastStockouts(previousTitles = null) {
   }
 }
 
+async function notifyOverstockIfNeeded({ productId, before = 0, after, reorderLevel = 10, reorderQuantity = 50 }) {
+  let raised = 0;
+  try {
+    const threshold = Math.max(Number(reorderQuantity || 50) * 3, Number(reorderLevel || 10) * 5, 100);
+    if (Number(before) <= threshold && Number(after) > threshold) {
+      const { product, label } = await resolveProductLabel(productId);
+      const title = `Overstock alert: ${label}`;
+      if (await hasActiveUnreadAlert(title, product?.sku)) return 0;
+      const sent = await notificationService.notifyRoles([ROLES.ADMIN, ROLES.MANAGER], {
+        title,
+        message: `${label} reached ${after} unit(s), exceeding the overstock threshold of ${threshold} units.`,
+        type: 'WARNING',
+        link: '/inventory',
+      });
+      raised = sent > 0 ? 1 : 0;
+    }
+  } catch (err) {
+    logger.error(`[inventory-alerts] Failed to notify overstock alert: ${err.message}`);
+  }
+  return raised;
+}
+
 module.exports = {
   crossedReorderLevel,
   notifyLowStockCrossings,
+  notifyOverstockIfNeeded,
   resolveRestockAlerts,
   snapshotForecastAlertTitles,
   notifyNewForecastStockouts,

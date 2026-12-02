@@ -31,6 +31,7 @@ import { salesApi, inventoryApi, notificationsApi, businessInsightsApi } from '.
 import importsApi from '../../api/imports.api';
 import fetchAllPages from '../../utils/fetchAllPages';
 import { formatCurrency, formatDateTime, formatPaymentMethod, StatusChipColor } from '../../utils/retailConstants';
+import { subscribeDataChanged } from '../../utils/appEvents';
 import {
   buildInventoryOutflowTrend,
   buildInventoryInflowTrend,
@@ -275,6 +276,10 @@ function Dashboard() {
   useEffect(() => {
     setLoading(true);
     loadAll().finally(() => setLoading(false));
+  }, [loadAll]);
+
+  useEffect(() => {
+    return subscribeDataChanged(() => loadAll(), { ignoreUrls: ['/notifications'] });
   }, [loadAll]);
 
   const handleRefresh = async () => {
@@ -764,6 +769,37 @@ function Dashboard() {
           <LowStockTable rows={lowStockList.slice(0, 8)} />
         </ChartCard>
       </div>
+
+      {/* ---- Recent Activity (Manager View) ---- */}
+      {!isAdmin && (
+        <div className="mb-6">
+          <ChartCard
+            title="Recent Store Activity"
+            subtitle="Last 10 sales, inventory, catalog & report actions"
+            loading={loading}
+            empty={!loading && !(stats?.recentActivity || []).length}
+            emptyLabel="No recent activity recorded yet."
+          >
+            <div className="divide-y divide-gray-100 dark:divide-slate-700">
+              {(stats?.recentActivity || []).map((log) => (
+                <div key={log.id} className="py-2 flex items-center justify-between gap-3 text-sm">
+                  <div>
+                    <p className="font-medium text-gray-800 dark:text-slate-100">
+                      {log.action.replace(/_/g, ' ')} {log.entity ? `(${log.entity})` : ''}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-slate-400">
+                      {log.user?.fullName || 'System'}
+                    </p>
+                  </div>
+                  <span className="text-xs text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                    {formatDateTime(log.createdAt)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </ChartCard>
+        </div>
+      )}
 
       {/* ---- Recent Imports + Notifications ---- */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

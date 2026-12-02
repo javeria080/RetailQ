@@ -17,6 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   TextField,
   MenuItem,
   Checkbox,
@@ -132,13 +133,22 @@ function DynamicForm({
   loading,
   submitLabel = 'Save',
   mode = 'create',
+  getFormWarning,
 }) {
   const [localErrors, setLocalErrors] = useState({});
+  const [warningConfirmed, setWarningConfirmed] = useState(false);
   const visibleFields = fields.filter((f) => !(f.hiddenInModes || []).includes(mode));
 
   useEffect(() => {
     setLocalErrors({});
+    setWarningConfirmed(false);
   }, [mode]);
+
+  const warningMessage = typeof getFormWarning === 'function' ? getFormWarning(values, mode) : null;
+
+  useEffect(() => {
+    if (!warningMessage) setWarningConfirmed(false);
+  }, [warningMessage]);
 
   const mergedErrors = { ...localErrors, ...errors };
 
@@ -157,17 +167,32 @@ function DynamicForm({
 
   const handleFormSubmit = (e) => {
     e.preventDefault();
-    const missing = {};
+    if (loading) return;
+    const validationErrors = {};
     for (const field of visibleFields) {
       const isRequired = typeof field.required === 'function' ? field.required(mode) : field.required;
-      if (!isRequired || field.type === 'checkbox') continue;
       const val = values[field.name];
-      if (val === undefined || val === null || String(val).trim() === '') {
-        missing[field.name] = `${field.label} is required`;
+      const isEmpty = val === undefined || val === null || String(val).trim() === '';
+      if (isRequired && field.type !== 'checkbox' && isEmpty) {
+        validationErrors[field.name] = `${field.label} is required`;
+        continue;
+      }
+      if (field.type === 'number' && !isEmpty) {
+        const num = Number(val);
+        if (Number.isNaN(num)) {
+          validationErrors[field.name] = `${field.label} must be a valid number`;
+        } else if (field.min !== undefined && num < field.min) {
+          validationErrors[field.name] = `${field.label} cannot be less than ${field.min}`;
+        } else if (field.max !== undefined && num > field.max) {
+          validationErrors[field.name] = `${field.label} cannot exceed ${field.max}`;
+        }
       }
     }
-    if (Object.keys(missing).length > 0) {
-      setLocalErrors(missing);
+    if (warningMessage && !warningConfirmed) {
+      validationErrors._warningConfirm = 'Please confirm the warning above before saving.';
+    }
+    if (Object.keys(validationErrors).length > 0) {
+      setLocalErrors(validationErrors);
       return;
     }
     setLocalErrors({});
@@ -289,6 +314,34 @@ function DynamicForm({
           );
         })}
       </div>
+
+      {warningMessage && (
+        <Alert severity="warning" className="mt-3">
+          <div className="text-xs font-medium">{warningMessage}</div>
+          <FormControlLabel
+            className="mt-1"
+            control={
+              <Checkbox
+                size="small"
+                checked={warningConfirmed}
+                onChange={(e) => {
+                  setWarningConfirmed(e.target.checked);
+                  setLocalErrors((prev) => {
+                    if (!prev._warningConfirm) return prev;
+                    const next = { ...prev };
+                    delete next._warningConfirm;
+                    return next;
+                  });
+                }}
+              />
+            }
+            label={<span className="text-xs">I understand and confirm saving with this pricing</span>}
+          />
+          {localErrors._warningConfirm && (
+            <div className="text-xs text-red-600 dark:text-red-400 mt-0.5">{localErrors._warningConfirm}</div>
+          )}
+        </Alert>
+      )}
 
       <div className="flex justify-end gap-2 mt-5">
         <Button onClick={onCancel} color="inherit" disabled={loading}>

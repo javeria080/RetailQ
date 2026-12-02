@@ -33,6 +33,7 @@ import useAuth from '../../hooks/useAuth';
 import { salesApi, customersApi, productsApi } from '../../api/retail.api';
 import { fetchAllPages } from '../../utils/fetchAllPages';
 import { PAYMENT_METHOD_OPTIONS, StatusChipColor, formatCurrency, formatDateTime, formatPaymentMethod } from '../../utils/retailConstants';
+import { subscribeDataChanged } from '../../utils/appEvents';
 
 function emptyLineItem() {
   return { productId: '', product: null, quantity: 1, unitPrice: '', discount: 0 };
@@ -53,6 +54,7 @@ function SalesPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
+  const [customerTypeFilter, setCustomerTypeFilter] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
@@ -66,6 +68,9 @@ function SalesPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [customer, setCustomer] = useState(null);
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [quickCustSaving, setQuickCustSaving] = useState(false);
+  const [quickCustForm, setQuickCustForm] = useState({ fullName: '', phone: '', email: '' });
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [cashTendered, setCashTendered] = useState('');
   const [notes, setNotes] = useState('');
@@ -76,6 +81,7 @@ function SalesPage() {
 
   // Only the most recent list request may update the table (see ResourcePage).
   const latestRequest = useRef(0);
+  const createSubmitRef = useRef(false);
 
   const fetchRows = useCallback(async () => {
     latestRequest.current += 1;
@@ -89,6 +95,7 @@ function SalesPage() {
         search: search || undefined,
         status: statusFilter || undefined,
         paymentMethod: paymentFilter || undefined,
+        customerType: customerTypeFilter || undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         sortBy,
@@ -105,14 +112,20 @@ function SalesPage() {
     } finally {
       if (requestId === latestRequest.current) setLoading(false);
     }
-  }, [page, limit, search, statusFilter, paymentFilter, startDate, endDate, sortBy, sortOrder]);
+  }, [page, limit, search, statusFilter, paymentFilter, customerTypeFilter, startDate, endDate, sortBy, sortOrder]);
 
   useEffect(() => {
     fetchRows();
   }, [fetchRows]);
 
+  useEffect(() => {
+    return subscribeDataChanged(() => fetchRows(), { ignoreUrls: ['/notifications'] });
+  }, [fetchRows]);
+
   const openCreate = () => {
     setCustomer(null);
+    setQuickCustOpen(false);
+    setQuickCustForm({ fullName: '', phone: '', email: '' });
     setPaymentMethod('CASH');
     setCashTendered('');
     setNotes('');
@@ -122,6 +135,31 @@ function SalesPage() {
       .list({ limit: 8, isActive: true, sortBy: 'name', sortOrder: 'asc' })
       .then(({ data }) => setQuickProducts(data.data || []))
       .catch(() => {});
+  };
+
+  const handleQuickCreateCustomer = async () => {
+    if (!quickCustForm.fullName.trim()) {
+      toast.error('Customer full name is required');
+      return;
+    }
+    setQuickCustSaving(true);
+    try {
+      const { data } = await customersApi.create({
+        fullName: quickCustForm.fullName.trim(),
+        phone: quickCustForm.phone.trim() || null,
+        email: quickCustForm.email.trim() || null,
+      });
+      if (data?.data) {
+        setCustomer(data.data);
+        setQuickCustOpen(false);
+        setQuickCustForm({ fullName: '', phone: '', email: '' });
+        toast.success(`Customer '${data.data.fullName}' registered and selected`);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to register customer');
+    } finally {
+      setQuickCustSaving(false);
+    }
   };
 
   const addQuickProduct = (prod) => {
@@ -160,6 +198,7 @@ function SalesPage() {
   const changeDue = paymentMethod === 'CASH' && cashTendered !== '' ? Number(cashTendered) - grandTotal : null;
 
   const handleCreate = async () => {
+    if (createSubmitRef.current) return;
     const validItems = items.filter((it) => it.productId && Number(it.quantity) > 0);
     if (!validItems.length) {
       toast.error('Add at least one product line item');
@@ -175,12 +214,13 @@ function SalesPage() {
       return;
     }
 
+    createSubmitRef.current = true;
     setSubmitting(true);
     try {
       const { data } = await salesApi.create({
         customerId: customer ? customer.id : null,
         paymentMethod,
-        notes: notes || null,
+        notes: notes.trim() || null,
         items: validItems.map((it) => ({
           productId: it.productId,
           quantity: Number(it.quantity),
@@ -197,6 +237,7 @@ function SalesPage() {
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to record sale');
     } finally {
+      createSubmitRef.current = false;
       setSubmitting(false);
     }
   };
@@ -226,7 +267,22 @@ function SalesPage() {
 
   const columns = [
     { key: 'invoiceNumber', label: 'Invoice #', sortable: true },
-    { key: 'customer', label: 'Customer', render: (row) => row.customer?.fullName || 'Walk-in' },
+    {
+      key: 'customer',
+      label: 'Customer',
+      render: (row) =>
+        row.customer?.fullName ? (
+          row.customer.fullName
+        ) : (
+          <Chip size="small" variant="outlined" label="Walk-in / Anonymous" />
+        ),
+    },
+    { key: 'cashierName', label: 'Cashier', render: (row) => row.cashierName || row.cashier?.fullName || '—' },
+    {
+      key: 'items',
+      label: 'Items',
+      render: (row) => `${Array.isArray(row.items) ? row.items.length : 0} item(s)`,
+    },
     {
       key: 'status',
       label: 'Status',
@@ -245,9 +301,10 @@ function SalesPage() {
   const exportColumns = [
     { key: 'invoiceNumber', label: 'Invoice #' },
     { key: 'saleDate', label: 'Sale Date', exportValue: (row) => (row.saleDate || row.createdAt ? new Date(row.saleDate || row.createdAt).toISOString().slice(0, 19).replace('T', ' ') : '') },
-    { key: 'customer', label: 'Customer', exportValue: (row) => row.customer?.fullName || 'Walk-in' },
+    { key: 'customer', label: 'Customer', exportValue: (row) => row.customerDisplay || row.customer?.fullName || 'Walk-in / Anonymous' },
+    { key: 'cashierName', label: 'Cashier', exportValue: (row) => row.cashierName || row.cashier?.fullName || '—' },
     { key: 'status', label: 'Status' },
-    { key: 'paymentMethod', label: 'Payment Method' },
+    { key: 'paymentMethod', label: 'Payment Method', exportValue: (row) => formatPaymentMethod(row.paymentMethod) },
     { key: 'subtotal', label: 'Subtotal', exportValue: (row) => Number(row.subtotal ?? 0) },
     { key: 'taxTotal', label: 'Tax', exportValue: (row) => Number(row.taxTotal ?? 0) },
     { key: 'discount', label: 'Discount', exportValue: (row) => Number(row.discount ?? 0) },
@@ -257,7 +314,9 @@ function SalesPage() {
       label: 'Line Items',
       exportValue: (row) =>
         Array.isArray(row.items)
-          ? row.items.map((it) => `${it.product?.name || it.productId} x${it.quantity}`).join('; ')
+          ? row.items
+              .map((it) => `${it.product?.name || it.productId} (${it.product?.sku || ''}) [${it.productCategory || it.product?.category?.name || 'Uncategorized'}] x${it.quantity}`)
+              .join('; ')
           : '',
     },
   ];
@@ -279,6 +338,7 @@ function SalesPage() {
                   search: search || undefined,
                   status: statusFilter || undefined,
                   paymentMethod: paymentFilter || undefined,
+                  customerType: customerTypeFilter || undefined,
                   startDate: startDate || undefined,
                   endDate: endDate || undefined,
                   sortBy,
@@ -329,6 +389,61 @@ function SalesPage() {
           setLimit(v);
           setPage(1);
         }}
+        renderExpandedRow={(row) => (
+          <div className="rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-3 space-y-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div>
+                <span className="text-gray-500 dark:text-slate-400">Cashier:</span>{' '}
+                <span className="font-medium text-gray-800 dark:text-slate-100">{row.cashierName || row.cashier?.fullName || '—'}</span>
+              </div>
+              <div>
+                <span className="text-gray-500 dark:text-slate-400">Customer:</span>{' '}
+                <span className="font-medium text-gray-800 dark:text-slate-100">{row.customerDisplay || row.customer?.fullName || 'Walk-in / Anonymous'}</span>
+              </div>
+              <div>
+                <span className="text-gray-500 dark:text-slate-400">Subtotal / Tax:</span>{' '}
+                <span className="font-medium text-gray-800 dark:text-slate-100">
+                  {formatCurrency(row.subtotal)} + {formatCurrency(row.taxTotal)}
+                </span>
+              </div>
+              <div>
+                <span className="text-gray-500 dark:text-slate-400">Sale Discount:</span>{' '}
+                <span className="font-medium text-gray-800 dark:text-slate-100">{formatCurrency(row.discount)}</span>
+              </div>
+            </div>
+            {row.notes && (
+              <p className="text-xs text-gray-500 dark:text-slate-400">Notes: {row.notes}</p>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-gray-500 dark:text-slate-400 border-b border-gray-100 dark:border-slate-700">
+                    <th className="py-1.5 pr-3">Product</th>
+                    <th className="py-1.5 pr-3">SKU</th>
+                    <th className="py-1.5 pr-3">Category</th>
+                    <th className="py-1.5 pr-3">Qty</th>
+                    <th className="py-1.5 pr-3">Unit Price</th>
+                    <th className="py-1.5 pr-3">Discount</th>
+                    <th className="py-1.5 text-right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-slate-700/60">
+                  {(row.items || []).map((item) => (
+                    <tr key={item.id}>
+                      <td className="py-1.5 pr-3 font-medium text-gray-800 dark:text-slate-200">{item.product?.name || 'Product'}</td>
+                      <td className="py-1.5 pr-3 text-gray-500 dark:text-slate-400">{item.productSku || item.product?.sku || '—'}</td>
+                      <td className="py-1.5 pr-3 text-gray-500 dark:text-slate-400">{item.productCategory || item.product?.category?.name || 'Uncategorized'}</td>
+                      <td className="py-1.5 pr-3">{item.quantity}</td>
+                      <td className="py-1.5 pr-3">{formatCurrency(item.unitPrice)}</td>
+                      <td className="py-1.5 pr-3">{formatCurrency(item.discount)}</td>
+                      <td className="py-1.5 text-right font-medium">{formatCurrency(item.subtotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         toolbarExtra={
           <>
             <TextField
@@ -364,6 +479,21 @@ function SalesPage() {
                   {opt.label}
                 </MenuItem>
               ))}
+            </TextField>
+            <TextField
+              select
+              size="small"
+              label="Customer Type"
+              value={customerTypeFilter}
+              onChange={(e) => {
+                setPage(1);
+                setCustomerTypeFilter(e.target.value);
+              }}
+              className="w-40"
+            >
+              <MenuItem value="">All</MenuItem>
+              <MenuItem value="registered">Registered</MenuItem>
+              <MenuItem value="walkin">Walk-in / Anonymous</MenuItem>
             </TextField>
             <TextField
               size="small"
@@ -424,14 +554,30 @@ function SalesPage() {
 
       {/* Create Sale Modal */}
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New POS Checkout" maxWidth="md">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-          <RemoteAutocomplete
-            listFn={customersApi.list}
-            value={customer}
-            onChange={setCustomer}
-            getOptionLabel={(c) => c.fullName || ''}
-            label="Customer (optional)"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
+          <div>
+            <RemoteAutocomplete
+              listFn={customersApi.list}
+              value={customer}
+              onChange={setCustomer}
+              getOptionLabel={(c) => c.fullName || ''}
+              label="Customer (optional — leave empty for Walk-in)"
+            />
+            <div className="flex items-center justify-between mt-1">
+              <span className="text-[11px] text-gray-500 dark:text-slate-400">
+                {customer ? `Selected: ${customer.fullName}` : 'Will save as Walk-in / Anonymous'}
+              </span>
+              {hasPermission('customers:create') && (
+                <Button
+                  size="small"
+                  onClick={() => setQuickCustOpen((prev) => !prev)}
+                  className="!text-xs !py-0"
+                >
+                  {quickCustOpen ? 'Hide New Customer' : '+ Register Customer'}
+                </Button>
+              )}
+            </div>
+          </div>
           <TextField
             select
             label="Payment Method"
@@ -445,6 +591,43 @@ function SalesPage() {
             ))}
           </TextField>
         </div>
+
+        {quickCustOpen && (
+          <div className="mb-4 rounded-xl border border-primary-200 dark:border-slate-700 bg-primary-50/40 dark:bg-slate-900/50 p-3">
+            <div className="text-xs font-semibold text-gray-700 dark:text-slate-200 mb-2">
+              Quick Customer Registration
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <TextField
+                size="small"
+                required
+                label="Full Name"
+                value={quickCustForm.fullName}
+                onChange={(e) => setQuickCustForm((p) => ({ ...p, fullName: e.target.value }))}
+              />
+              <TextField
+                size="small"
+                label="Phone (optional)"
+                value={quickCustForm.phone}
+                onChange={(e) => setQuickCustForm((p) => ({ ...p, phone: e.target.value }))}
+              />
+              <TextField
+                size="small"
+                label="Email (optional)"
+                value={quickCustForm.email}
+                onChange={(e) => setQuickCustForm((p) => ({ ...p, email: e.target.value }))}
+              />
+            </div>
+            <div className="flex justify-end gap-2 mt-2">
+              <Button size="small" color="inherit" onClick={() => setQuickCustOpen(false)} disabled={quickCustSaving}>
+                Cancel
+              </Button>
+              <Button size="small" variant="contained" onClick={handleQuickCreateCustomer} disabled={quickCustSaving}>
+                {quickCustSaving ? <CircularProgress size={14} color="inherit" /> : 'Save & Select'}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {quickProducts.length > 0 && (
           <div className="mb-4">
@@ -622,7 +805,11 @@ function SalesPage() {
             <div className="grid grid-cols-2 gap-3 text-sm mb-4">
               <div>
                 <span className="text-gray-500 dark:text-slate-400">Customer</span>
-                <p className="font-medium">{activeSale.customer?.fullName || 'Walk-in'}</p>
+                <p className="font-medium">{activeSale.customerDisplay || activeSale.customer?.fullName || 'Walk-in / Anonymous'}</p>
+              </div>
+              <div>
+                <span className="text-gray-500 dark:text-slate-400">Cashier</span>
+                <p className="font-medium">{activeSale.cashierName || activeSale.cashier?.fullName || '—'}</p>
               </div>
               <div>
                 <span className="text-gray-500 dark:text-slate-400">Status</span>
@@ -630,11 +817,11 @@ function SalesPage() {
               </div>
               <div>
                 <span className="text-gray-500 dark:text-slate-400">Payment Method</span>
-                <p className="font-medium">{activeSale.paymentMethod}</p>
+                <p className="font-medium">{formatPaymentMethod(activeSale.paymentMethod)}</p>
               </div>
-              <div>
+              <div className="col-span-2">
                 <span className="text-gray-500 dark:text-slate-400">Date</span>
-                <p className="font-medium">{formatDateTime(activeSale.createdAt)}</p>
+                <p className="font-medium">{formatDateTime(activeSale.saleDate || activeSale.createdAt)}</p>
               </div>
             </div>
             <div className="border border-gray-100 dark:border-slate-700 rounded-lg divide-y divide-gray-100 dark:divide-slate-700">

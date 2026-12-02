@@ -11,6 +11,7 @@ import SalesForecastChart from '../../components/dashboard/SalesForecastChart.js
 import { useThemeMode } from '../../context/ThemeModeContext.jsx';
 import { forecastsApi, productsApi } from '../../api/retail.api';
 import { FORECAST_TYPE_OPTIONS, formatCurrency, formatDate } from '../../utils/retailConstants';
+import { subscribeDataChanged } from '../../utils/appEvents';
 
 const productLabel = (p) => `${p.name} (${p.sku})`;
 
@@ -20,15 +21,19 @@ function ForecastsPage() {
   const [inventoryForecastCount, setInventoryForecastCount] = useState(0);
 
   useEffect(() => {
-    Promise.all([
-      forecastsApi.list({ type: 'SALES_FORECAST', limit: 60, sortBy: 'periodStart', sortOrder: 'asc' }),
-      forecastsApi.list({ type: 'INVENTORY_FORECAST', limit: 1 }),
-    ])
-      .then(([salesRes, invRes]) => {
-        setSalesForecastRows(salesRes.data?.data || []);
-        setInventoryForecastCount(invRes.data?.meta?.total ?? (invRes.data?.data || []).length);
-      })
-      .catch(() => {});
+    const loadForecastCharts = () => {
+      Promise.all([
+        forecastsApi.list({ type: 'SALES_FORECAST', limit: 60, sortBy: 'periodStart', sortOrder: 'asc' }),
+        forecastsApi.list({ type: 'INVENTORY_FORECAST', limit: 1 }),
+      ])
+        .then(([salesRes, invRes]) => {
+          setSalesForecastRows(salesRes.data?.data || []);
+          setInventoryForecastCount(invRes.data?.meta?.total ?? (invRes.data?.data || []).length);
+        })
+        .catch(() => {});
+    };
+    loadForecastCharts();
+    return subscribeDataChanged(loadForecastCharts, { ignoreUrls: ['/notifications'] });
   }, []);
 
   const chartData = salesForecastRows

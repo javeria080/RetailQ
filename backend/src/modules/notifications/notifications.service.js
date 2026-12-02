@@ -32,17 +32,24 @@ const notificationService = new BaseService(repository, {
 /**
  * Creates one notification per recipient.
  * @param {string[]} userIds
- * @param {{ title: string, message: string, type?: 'INFO'|'WARNING'|'ALERT'|'SUCCESS' }} payload
+ * @param {{ title: string, message: string, type?: 'INFO'|'WARNING'|'ALERT'|'SUCCESS', link?: string, actorName?: string }} payload
  * @returns {Promise<number>} number of notifications written (0 on failure / no recipients)
  */
-async function notifyUsers(userIds, { title, message, type = 'INFO' }) {
+async function notifyUsers(userIds, { title, message, type = 'INFO', link = null, actorName = null }) {
   try {
     const recipients = [...new Set((userIds || []).filter(Boolean))];
     if (!recipients.length) return 0;
 
     const safeType = NOTIFICATION_TYPES.includes(type) ? type : 'INFO';
     const result = await prisma.notification.createMany({
-      data: recipients.map((userId) => ({ userId, title, message, type: safeType })),
+      data: recipients.map((userId) => ({
+        userId,
+        title,
+        message,
+        type: safeType,
+        ...(link ? { link } : {}),
+        ...(actorName ? { actorName } : {}),
+      })),
     });
     return result.count;
   } catch (err) {
@@ -76,6 +83,14 @@ const CASHIER_RESTRICTED_WHERE = {
     { NOT: { title: { contains: 'report' } } },
     { NOT: { message: { contains: 'report' } } },
     { NOT: { title: { contains: 'Supplier' } } },
+    { NOT: { link: { startsWith: '/reports' } } },
+    { NOT: { link: { startsWith: '/suppliers' } } },
+    { NOT: { link: { startsWith: '/videos' } } },
+    { NOT: { link: { startsWith: '/forecasts' } } },
+    { NOT: { link: { startsWith: '/ai-insights' } } },
+    { NOT: { link: { startsWith: '/business-insights' } } },
+    { NOT: { link: { startsWith: '/users' } } },
+    { NOT: { link: { startsWith: '/audit-logs' } } },
   ],
 };
 

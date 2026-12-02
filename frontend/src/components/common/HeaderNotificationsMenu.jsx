@@ -2,7 +2,7 @@
  * RETAILQ - Header Notifications Bell & Quick-Read Popover
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -18,9 +18,13 @@ import DoneAllIcon from '@mui/icons-material/DoneAll';
 import useAuth from '../../hooks/useAuth';
 import { notificationsApi } from '../../api/retail.api';
 import { StatusChipColor, formatDateTime } from '../../utils/retailConstants';
+import { subscribeDataChanged } from '../../utils/appEvents';
+
+const POLL_INTERVAL_MS = 20000;
 
 function HeaderNotificationsMenu() {
   const { user, hasPermission } = useAuth();
+  const navigate = useNavigate();
   const canRead = hasPermission('notifications:read');
   const canUpdate = hasPermission('notifications:update');
 
@@ -29,26 +33,45 @@ function HeaderNotificationsMenu() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
 
-  const loadNotifications = useCallback(async () => {
-    if (!canRead || !user?.id) return;
-    setLoading(true);
-    try {
-      const [listRes, unreadRes] = await Promise.all([
-        notificationsApi.list({ userId: user.id, page: 1, limit: 6, sortBy: 'createdAt', sortOrder: 'desc' }),
-        notificationsApi.list({ userId: user.id, isRead: false, page: 1, limit: 1 }),
-      ]);
-      setItems(listRes.data?.data || []);
-      setUnreadCount(unreadRes.data?.meta?.total ?? (listRes.data?.data || []).filter((n) => !n.isRead).length);
-    } catch {
-      // Non-blocking header indicator
-    } finally {
-      setLoading(false);
-    }
-  }, [canRead, user?.id]);
+  const loadNotifications = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!canRead || !user?.id) return;
+      if (!silent) setLoading(true);
+      try {
+        const [listRes, unreadRes] = await Promise.all([
+          notificationsApi.list({ userId: user.id, page: 1, limit: 8, sortBy: 'createdAt', sortOrder: 'desc' }),
+          notificationsApi.list({ userId: user.id, isRead: false, page: 1, limit: 1 }),
+        ]);
+        setItems(listRes.data?.data || []);
+        setUnreadCount(unreadRes.data?.meta?.total ?? (listRes.data?.data || []).filter((n) => !n.isRead).length);
+      } catch {
+        // Non-blocking header indicator
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [canRead, user?.id]
+  );
 
   useEffect(() => {
     loadNotifications();
-  }, [loadNotifications]);
+    if (!canRead || !user?.id) return undefined;
+
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadNotifications({ silent: true });
+      }
+    }, POLL_INTERVAL_MS);
+
+    const unsubscribe = subscribeDataChanged(() => {
+      loadNotifications({ silent: true });
+    });
+
+    return () => {
+      clearInterval(timer);
+      unsubscribe();
+    };
+  }, [loadNotifications, canRead, user?.id]);
 
   if (!canRead) return null;
 
@@ -59,14 +82,19 @@ function HeaderNotificationsMenu() {
     loadNotifications();
   };
 
-  const handleMarkRead = async (item) => {
-    if (!canUpdate || item.isRead) return;
-    try {
-      await notificationsApi.update(item.id, { isRead: true });
-      setItems((prev) => prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)));
-      setUnreadCount((c) => Math.max(0, c - 1));
-    } catch {
-      // Ignore transient error in popover
+  const handleNotificationClick = async (item) => {
+    if (canUpdate && !item.isRead) {
+      try {
+        await notificationsApi.update(item.id, { isRead: true });
+        setItems((prev) => prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)));
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch {
+        // Ignore transient error in popover
+      }
+    }
+    if (item.link) {
+      setAnchorEl(null);
+      navigate(item.link);
     }
   };
 
@@ -115,10 +143,12 @@ function HeaderNotificationsMenu() {
             items.map((item) => (
               <div
                 key={item.id}
-                onClick={() => handleMarkRead(item)}
+                onClick={() => handleNotificationClick(item)}
                 className={`px-4 py-3 text-sm transition ${
                   item.isRead
-                    ? 'opacity-75'
+                    ? item.link
+                      ? 'opacity-80 cursor-pointer hover:bg-gray-50 dark:hover:bg-slate-700/40'
+                      : 'opacity-75'
                     : 'bg-primary-50/40 dark:bg-primary-500/10 cursor-pointer hover:bg-primary-50/70'
                 }`}
               >
@@ -132,7 +162,10 @@ function HeaderNotificationsMenu() {
                   )}
                 </div>
                 <p className="text-xs text-gray-600 dark:text-slate-300 line-clamp-2">{item.message}</p>
-                <p className="text-[11px] text-gray-400 dark:text-slate-500 mt-1">{formatDateTime(item.createdAt)}</p>
+                <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-gray-400 dark:text-slate-500">
+                  <span>{formatDateTime(item.createdAt)}{item.actorName ? ` · ${item.actorName}` : ''}</span>
+                  {item.link && <span className="text-primary-600 dark:text-primary-400 font-medium">Open →</span>}
+                </div>
               </div>
             ))
           )}

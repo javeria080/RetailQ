@@ -11,6 +11,7 @@ import CsvImportModal from '../../components/imports/CsvImportModal.jsx';
 import { businessInsightsApi, inventoryApi, productsApi } from '../../api/retail.api';
 import useAuth from '../../hooks/useAuth';
 import { formatDate, formatDateTime } from '../../utils/retailConstants';
+import { subscribeDataChanged } from '../../utils/appEvents';
 
 const productLabel = (p) => `${p.name} (${p.sku})`;
 
@@ -44,6 +45,10 @@ function InventoryPage() {
       .then((res) => setOverstockAlerts(res.data?.data || []))
       .catch(() => setOverstockAlerts([]));
   }, [refreshTrigger, canReadInsights]);
+
+  useEffect(() => {
+    return subscribeDataChanged(() => setRefreshTrigger((n) => n + 1), { ignoreUrls: ['/notifications'] });
+  }, []);
 
   const openMovements = async () => {
     setMovementsOpen(true);
@@ -120,9 +125,10 @@ function InventoryPage() {
     ],
     beforeSubmit: (values) => ({
       ...values,
-      quantity: Number(values.quantity),
-      reorderLevel: Number(values.reorderLevel),
-      reorderQuantity: Number(values.reorderQuantity),
+      quantity: Number(values.quantity || 0),
+      reorderLevel: Number(values.reorderLevel ?? 10),
+      reorderQuantity: Number(values.reorderQuantity ?? 50),
+      location: typeof values.location === 'string' && values.location.trim() ? values.location.trim() : null,
       lastRestockedAt: values.lastRestockedAt || null,
     }),
     headerExtra: () => (

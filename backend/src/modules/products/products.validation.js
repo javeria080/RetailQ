@@ -2,6 +2,7 @@
  * RETAILQ - Product Validation Schemas (Zod)
  */
 const { z } = require('zod');
+const { optionalNullableString, optionalTrimmedString, optionalNullableUuid } = require('../../common/utils/validation.util');
 
 function isValidImageUrlOrPath(val) {
   if (val === null || val === undefined || val === '') return true;
@@ -14,26 +15,34 @@ function isValidImageUrlOrPath(val) {
   }
 }
 
-const imageUrlSchema = z
-  .string()
-  .max(500)
-  .refine(isValidImageUrlOrPath, { message: 'Must be a valid http(s) URL or uploaded product image' })
-  .optional()
-  .nullable();
+const imageUrlSchema = optionalNullableString(
+  z
+    .string()
+    .max(500)
+    .refine(isValidImageUrlOrPath, { message: 'Must be a valid http(s) URL or uploaded product image' })
+);
+
+const optionalSkuSchema = optionalTrimmedString(
+  z
+    .string()
+    .min(2, 'SKU must be at least 2 characters')
+    .max(100)
+    .transform((s) => s.toUpperCase())
+);
 
 const createProductSchema = {
   body: z.object({
-    sku: z.string().min(2).max(100),
-    name: z.string().min(2).max(200),
-    description: z.string().max(2000).optional().nullable(),
-    barcode: z.string().max(100).optional().nullable(),
+    sku: optionalSkuSchema,
+    name: z.string().trim().min(2, 'Product name must be at least 2 characters').max(200),
+    description: optionalNullableString(z.string().max(2000)),
+    barcode: optionalNullableString(z.string().max(100)),
     imageUrl: imageUrlSchema,
-    unit: z.string().max(30).optional(),
-    costPrice: z.coerce.number().nonnegative(),
-    unitPrice: z.coerce.number().nonnegative(),
-    taxRate: z.coerce.number().min(0).max(100).optional(),
-    categoryId: z.string().uuid().optional().nullable(),
-    supplierId: z.string().uuid().optional().nullable(),
+    unit: optionalTrimmedString(z.string().max(30)),
+    costPrice: z.coerce.number().nonnegative('Cost price cannot be negative'),
+    unitPrice: z.coerce.number().nonnegative('Selling price cannot be negative'),
+    taxRate: z.coerce.number().min(0, 'Tax rate cannot be negative').max(100).optional(),
+    categoryId: optionalNullableUuid('Invalid category selection'),
+    supplierId: optionalNullableUuid('Invalid supplier selection'),
     isActive: z.boolean().optional(),
   }),
 };
@@ -41,17 +50,17 @@ const createProductSchema = {
 const updateProductSchema = {
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    sku: z.string().min(2).max(100).optional(),
-    name: z.string().min(2).max(200).optional(),
-    description: z.string().max(2000).optional().nullable(),
-    barcode: z.string().max(100).optional().nullable(),
+    sku: optionalSkuSchema,
+    name: z.string().trim().min(2, 'Product name must be at least 2 characters').max(200).optional(),
+    description: optionalNullableString(z.string().max(2000)),
+    barcode: optionalNullableString(z.string().max(100)),
     imageUrl: imageUrlSchema,
-    unit: z.string().max(30).optional(),
-    costPrice: z.coerce.number().nonnegative().optional(),
-    unitPrice: z.coerce.number().nonnegative().optional(),
-    taxRate: z.coerce.number().min(0).max(100).optional(),
-    categoryId: z.string().uuid().optional().nullable(),
-    supplierId: z.string().uuid().optional().nullable(),
+    unit: optionalTrimmedString(z.string().max(30)),
+    costPrice: z.coerce.number().nonnegative('Cost price cannot be negative').optional(),
+    unitPrice: z.coerce.number().nonnegative('Selling price cannot be negative').optional(),
+    taxRate: z.coerce.number().min(0, 'Tax rate cannot be negative').max(100).optional(),
+    categoryId: optionalNullableUuid('Invalid category selection'),
+    supplierId: optionalNullableUuid('Invalid supplier selection'),
     isActive: z.boolean().optional(),
   }),
 };

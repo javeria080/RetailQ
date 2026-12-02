@@ -77,10 +77,17 @@ function ProductsPage() {
       { key: 'createdAt', label: 'Created', exportValue: (row) => formatDate(row.createdAt) },
     ],
     formFields: [
-      { name: 'sku', label: 'SKU', type: 'text', required: true },
+      {
+        name: 'sku',
+        label: 'SKU',
+        type: 'text',
+        required: false,
+        placeholder: 'Leave empty to auto-generate',
+        helperText: 'Optional — auto-generates a unique SKU (e.g. GRO-0001) if left blank',
+      },
       { name: 'name', label: 'Product Name', type: 'text', required: true },
       { name: 'description', label: 'Description', type: 'textarea', fullWidth: true },
-      { name: 'barcode', label: 'Barcode', type: 'text' },
+      { name: 'barcode', label: 'Barcode', type: 'text', placeholder: 'Optional' },
       { name: 'unit', label: 'Unit', type: 'text', placeholder: 'pcs' },
       { name: 'costPrice', label: 'Cost Price', type: 'number', required: true, min: 0, step: '0.01' },
       { name: 'unitPrice', label: 'Selling Price', type: 'number', required: true, min: 0, step: '0.01' },
@@ -102,15 +109,32 @@ function ProductsPage() {
       },
       { name: 'isActive', label: 'Active', type: 'checkbox' },
     ],
-    beforeSubmit: (values) => ({
-      ...values,
-      categoryId: values.categoryId || null,
-      supplierId: values.supplierId || null,
-      imageUrl: values.imageUrl || null,
-      costPrice: Number(values.costPrice),
-      unitPrice: Number(values.unitPrice),
-      taxRate: values.taxRate === '' ? 0 : Number(values.taxRate),
-    }),
+    getFormWarning: (values) => {
+      if (values.unitPrice === '' || values.costPrice === '') return null;
+      const selling = Number(values.unitPrice);
+      const cost = Number(values.costPrice);
+      if (!Number.isNaN(selling) && !Number.isNaN(cost) && selling < cost) {
+        return `Selling price (${formatCurrency(selling)}) is lower than cost price (${formatCurrency(cost)}). Each unit sold will lose money.`;
+      }
+      return null;
+    },
+    beforeSubmit: (values) => {
+      const skuTrimmed = typeof values.sku === 'string' ? values.sku.trim().toUpperCase() : '';
+      return {
+        ...values,
+        sku: skuTrimmed || undefined,
+        name: typeof values.name === 'string' ? values.name.trim() : values.name,
+        description: typeof values.description === 'string' && values.description.trim() ? values.description.trim() : null,
+        barcode: typeof values.barcode === 'string' && values.barcode.trim() ? values.barcode.trim() : null,
+        unit: typeof values.unit === 'string' && values.unit.trim() ? values.unit.trim() : 'pcs',
+        categoryId: values.categoryId || null,
+        supplierId: values.supplierId || null,
+        imageUrl: typeof values.imageUrl === 'string' && values.imageUrl.trim() ? values.imageUrl.trim() : null,
+        costPrice: Number(values.costPrice),
+        unitPrice: Number(values.unitPrice),
+        taxRate: values.taxRate === '' || values.taxRate === undefined ? 0 : Number(values.taxRate),
+      };
+    },
     headerExtra: canImport
       ? () => (
           <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImportOpen(true)}>

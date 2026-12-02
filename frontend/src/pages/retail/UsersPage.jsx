@@ -83,18 +83,19 @@ const config = {
     { name: 'status', label: 'Account Status', type: 'select', required: true, hiddenInModes: ['create'], options: USER_STATUS_OPTIONS },
   ],
   beforeSubmit: (values, mode) => {
+    const cleanPhone = typeof values.phone === 'string' && values.phone.trim() ? values.phone.trim() : null;
     if (mode === 'edit') {
       return {
-        fullName: values.fullName,
-        ...(values.phone ? { phone: values.phone } : {}),
+        fullName: typeof values.fullName === 'string' ? values.fullName.trim() : values.fullName,
+        phone: cleanPhone,
         role: values.role,
         status: values.status,
       };
     }
     return {
-      fullName: values.fullName,
-      email: values.email,
-      ...(values.phone ? { phone: values.phone } : {}),
+      fullName: typeof values.fullName === 'string' ? values.fullName.trim() : values.fullName,
+      email: typeof values.email === 'string' ? values.email.trim() : values.email,
+      ...(cleanPhone ? { phone: cleanPhone } : {}),
       password: values.password,
       role: values.role,
     };

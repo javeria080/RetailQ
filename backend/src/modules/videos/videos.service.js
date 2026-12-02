@@ -209,12 +209,14 @@ async function notifyVideoTerminalState(before, after) {
       title: `Video processed: ${label}`,
       message: `"${label}" finished processing. Its analytics are ready to sync to the dashboard.`,
       type: 'SUCCESS',
+      link: '/videos',
     });
   }
   return notificationService.notifyRoles([ROLES.ADMIN, ROLES.MANAGER], {
     title: `Video processing failed: ${label}`,
     message: `"${label}" could not be processed${after.processingError ? `: ${after.processingError}` : '.'}`,
     type: 'ALERT',
+    link: '/videos',
   });
 }
 

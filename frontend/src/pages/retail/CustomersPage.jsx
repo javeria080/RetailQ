@@ -41,7 +41,14 @@ const baseConfig = {
     { name: 'loyaltyPoints', label: 'Loyalty Points', type: 'number', min: 0 },
     { name: 'isActive', label: 'Active', type: 'checkbox' },
   ],
-  beforeSubmit: (values) => ({ ...values, loyaltyPoints: Number(values.loyaltyPoints || 0) }),
+  beforeSubmit: (values) => ({
+    ...values,
+    fullName: typeof values.fullName === 'string' ? values.fullName.trim() : values.fullName,
+    email: typeof values.email === 'string' && values.email.trim() ? values.email.trim() : null,
+    phone: typeof values.phone === 'string' && values.phone.trim() ? values.phone.trim() : null,
+    address: typeof values.address === 'string' && values.address.trim() ? values.address.trim() : null,
+    loyaltyPoints: Number(values.loyaltyPoints || 0),
+  }),
 };
 
 function CustomersPage() {
